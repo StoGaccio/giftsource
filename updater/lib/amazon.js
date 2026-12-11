@@ -29,7 +29,9 @@ const MIN_PAUSE_MS = 3_000;
 const MAX_PAUSE_MS = 6_000;
 
 // Dopo questi blocchi di fila ci fermiamo: insistere peggiorerebbe le cose.
-const MAX_BLOCKS_IN_A_ROW = 3;
+// (Dai server di GitHub circa una pagina su due è bloccata, a caso:
+// con un numero troppo basso ci fermeremmo quasi sempre.)
+const MAX_BLOCKS_IN_A_ROW = 5;
 
 // Le "intestazioni" che manda un normale browser Chrome su Windows.
 // Se i blocchi aumentano, prova ad aggiornare il numero di versione di Chrome.
@@ -144,8 +146,11 @@ function savePage(asin, html, result) {
 /** La pagina è il captcha "Non sono un robot" invece del prodotto? */
 function isCaptchaPage(response, html) {
   // 503 = "servizio non disponibile", la risposta tipica di Amazon ai bot;
-  // validateCaptcha = l'indirizzo del modulo del captcha.
-  return response.status === 503 || html.includes('/errors/validateCaptcha');
+  // validateCaptcha = l'indirizzo del modulo del captcha. Compare sia nel
+  // captcha con le lettere (/errors/validateCaptcha) sia nella pagina
+  // "Fai clic sul pulsante qui sotto per continuare a fare acquisti"
+  // (/errors_page/validateCaptcha).
+  return response.status === 503 || html.includes('validateCaptcha');
 }
 
 // ---------------------------------------------------------------------
@@ -178,6 +183,12 @@ const PATTERNS = {
 
   // Riquadro "Attualmente non disponibile"
   outOfStock: /id="outOfStock"/,
+
+  // Indirizzo di consegna in alto nella pagina, su due righe:
+  //   dal PC in Italia: "In consegna a <città>" / "Aggiorna posizione"
+  //   dai server di GitHub: "Il tuo indirizzo di consegna:" / "Stati Uniti"
+  deliveryLine1: /id="glow-ingress-line1"[^>]*>([\s\S]*?)<\/span>/,
+  deliveryLine2: /id="glow-ingress-line2"[^>]*>([\s\S]*?)<\/span>/,
 };
 
 function parseProductPage(html) {
@@ -229,6 +240,15 @@ function readAvailability(html) {
   if (PATTERNS.buyButton.test(html)) {
     return { isAvailable: true, message: text || 'Disponibile' };
   }
+  // Amazon crede che la consegna sia all'estero (succede dai server di
+  // GitHub, che sono negli Stati Uniti): molti prodotti risultano "non
+  // disponibili" solo perché non vengono spediti lì. Non possiamo sapere
+  // se in Italia si possono comprare: "unverifiable" dice all'aggiornatore
+  // di cancellare la disponibilità invece di segnarla come "non disponibile".
+  const country = deliveryCountry(html);
+  if (country) {
+    return { isAvailable: null, unverifiable: true, message: `Disponibilità non verificabile (Amazon pensa che la consegna sia in ${country})` };
+  }
   // Amazon dice esplicitamente che non è disponibile
   if (PATTERNS.outOfStock.test(html) || lowerText.includes('non disponibile')) {
     return { isAvailable: false, message: text || 'Non disponibile' };
@@ -239,6 +259,18 @@ function readAvailability(html) {
   }
   // Non si capisce: null = non cambiare lo stato (niente falsi allarmi)
   return { isAvailable: null, message: text || 'Disponibilità non indicata' };
+}
+
+/**
+ * Se Amazon mostra come indirizzo di consegna un paese diverso dall'Italia,
+ * restituisce il nome del paese (es. "Stati Uniti"); altrimenti null.
+ */
+function deliveryCountry(html) {
+  const line1 = textOf(firstMatch(html, PATTERNS.deliveryLine1)).toLowerCase();
+  const line2 = textOf(firstMatch(html, PATTERNS.deliveryLine2));
+  // Il paese compare solo nella forma "Il tuo indirizzo di consegna: <paese>"
+  if (!line1.includes('indirizzo di consegna') || !line2) return null;
+  return line2.toLowerCase().includes('italia') ? null : line2;
 }
 
 // ---------------------------------------------------------------------

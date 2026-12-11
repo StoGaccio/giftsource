@@ -118,6 +118,9 @@ async function updateAmazonProducts(products) {
       last_checked_at: new Date().toISOString(),
     };
     if (info.isAvailable !== null) changes.is_available = info.isAvailable;
+    // Disponibilità non verificabile (Amazon pensa che siamo all'estero):
+    // la cancelliamo, così sul sito non resta un "Non disponibile" sbagliato
+    if (info.unverifiable) changes.is_available = null;
     // Il prezzo si aggiorna solo se l'abbiamo trovato (se il prodotto è
     // esaurito resta l'ultimo prezzo conosciuto)
     if (info.price !== null) {
