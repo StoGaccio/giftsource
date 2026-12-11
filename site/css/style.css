@@ -56,6 +56,11 @@ a { color: var(--color-accent); }
   font-size: .85rem;
 }
 
+/* Link all'area admin: discreto, in fondo a destra */
+.admin-link { text-align: right; }
+.admin-link a { color: var(--color-muted); text-decoration: none; }
+.admin-link a:hover { text-decoration: underline; }
+
 /* ---------- Filtri ---------- */
 
 .toolbar {

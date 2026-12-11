@@ -38,6 +38,11 @@
     </p>
     <!-- Visibile solo se in js/config.js è impostato il tag affiliato -->
     <p id="affiliate-note" hidden>In qualità di Affiliato Amazon ricevo un guadagno dagli acquisti idonei.</p>
+
+    <!-- Link al pannello admin. È visibile a tutti, ma non è un problema:
+         per entrare servono email e password, e le modifiche sono comunque
+         bloccate dal database per chi non è l'admin (vedi supabase/schema.sql). -->
+    <p class="admin-link"><a href="admin.html">🔒 Area admin</a></p>
   </footer>
 
   <!-- type="module" permette di usare "import" tra i file JavaScript -->
