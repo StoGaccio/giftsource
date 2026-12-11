@@ -36,7 +36,9 @@ const report = {
   // Problemi previsti (es. Amazon ha bloccato una pagina): vengono solo
   // mostrati nel pannello admin.
   warnings: [],
-  amazon: { total: 0, read: 0, blocked: 0, failed: 0, skipped: 0 },
+  // unverifiable = letti, ma Amazon pensava che la consegna fosse all'estero
+  // (il CAP italiano non è stato impostato: vedi updater/lib/amazon.js)
+  amazon: { total: 0, read: 0, blocked: 0, failed: 0, skipped: 0, unverifiable: 0 },
   cards: { total: 0, updated: 0, notFound: 0, manual: 0 },
   links: { total: 0 },
 };
@@ -120,7 +122,10 @@ async function updateAmazonProducts(products) {
     if (info.isAvailable !== null) changes.is_available = info.isAvailable;
     // Disponibilità non verificabile (Amazon pensa che siamo all'estero):
     // la cancelliamo, così sul sito non resta un "Non disponibile" sbagliato
-    if (info.unverifiable) changes.is_available = null;
+    if (info.unverifiable) {
+      changes.is_available = null;
+      report.amazon.unverifiable++;
+    }
     // Il prezzo si aggiorna solo se l'abbiamo trovato (se il prodotto è
     // esaurito resta l'ultimo prezzo conosciuto)
     if (info.price !== null) {
@@ -134,10 +139,19 @@ async function updateAmazonProducts(products) {
     await saveAndNotify(product, changes);
   }
 
-  const { blocked, skipped, total } = report.amazon;
+  const { blocked, skipped, total, unverifiable } = report.amazon;
   if (blocked > 0 || skipped > 0) {
     logWarning(`Prodotti Amazon bloccati: ${blocked} su ${total}` + (skipped > 0 ? `, saltati: ${skipped}` : ''));
   }
+  if (unverifiable > 0) logWarning(capFailedText());
+}
+
+/** Il testo dell'avviso "CAP non impostato" (usato anche nel messaggio Telegram). */
+function capFailedText() {
+  return (
+    `CAP italiano non impostato su Amazon: disponibilità non verificabile per ` +
+    `${report.amazon.unverifiable} prodotti (Amazon pensa che la consegna sia negli Stati Uniti)`
+  );
 }
 
 // ---------------------------------------------------------------------
@@ -290,14 +304,23 @@ async function finishRun() {
   const amazonTooLong = hoursWithoutAmazon >= config.amazonAlertAfterHours;
   if (amazonTooLong) logWarning(`Nessun prodotto Amazon letto da ${Math.floor(hoursWithoutAmazon)} ore`);
 
-  // C'è un problema da segnalare? Errori veri, oppure Amazon bloccato da troppo tempo.
-  const hasProblem = report.errors.length > 0 || amazonTooLong;
+  // Il sistema del CAP italiano non ha funzionato: alcuni prodotti sono
+  // rimasti "non verificabili" (e per loro non arriverebbe l'avviso se
+  // finissero davvero esauriti)
+  const capFailed = report.amazon.unverifiable > 0;
+
+  // C'è un problema da segnalare? Errori veri, Amazon bloccato da troppo
+  // tempo, oppure il CAP non impostato.
+  const hasProblem = report.errors.length > 0 || amazonTooLong || capFailed;
   const alertWasOpen = previous?.alert_open ?? false;
   let alertOpen = alertWasOpen;
 
   if (hasProblem && !alertWasOpen) {
-    // Il problema è appena iniziato: avvisiamo (una volta sola)
-    const reasons = [...report.errors, ...report.warnings].slice(0, 5);
+    // Il problema è appena iniziato: avvisiamo (una volta sola).
+    // L'avviso del CAP va in cima, così non si perde tra gli altri.
+    const capReason = capFailed ? [capFailedText()] : [];
+    const otherWarnings = report.warnings.filter((w) => !capReason.includes(w));
+    const reasons = [...report.errors, ...capReason, ...otherWarnings].slice(0, 5);
     const sent = await notify(
       `❌ <b>Giftsource: l'aggiornamento non funziona</b>\n\n` +
         reasons.map((r) => `• ${escapeTelegramHtml(r)}`).join('\n') +
@@ -347,6 +370,7 @@ function summaryText() {
       a.blocked > 0 && `bloccati: ${a.blocked}`,
       a.failed > 0 && `non letti: ${a.failed}`,
       a.skipped > 0 && `saltati: ${a.skipped}`,
+      a.unverifiable > 0 && `non verificabili: ${a.unverifiable}`,
     ].filter(Boolean);
     parts.push(`Amazon: letti ${a.read} su ${a.total}` + (details.length > 0 ? ` (${details.join(', ')})` : ''));
   }
