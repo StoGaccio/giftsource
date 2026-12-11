@@ -470,12 +470,14 @@ export async function resolveAsinFromShortLink(url) {
     const asin = extractAsin(current);
     if (asin) return asin;
 
+    // Richiesta normale (GET): amzn.eu risponde 404 alle richieste "solo
+    // intestazioni" (HEAD), anche se il link funziona
     const response = await fetch(current, {
-      method: 'HEAD',
       redirect: 'manual', // vogliamo leggere noi dove porta il reindirizzamento
       headers: BROWSER_HEADERS,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+    await response.body?.cancel(); // il contenuto non ci serve, solo l'indirizzo di destinazione
     const next = response.headers.get('location');
     if (!next) return null;
     current = new URL(next, current).href; // gestisce anche i reindirizzamenti relativi
