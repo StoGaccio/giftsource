@@ -104,14 +104,18 @@ export async function readAmazonProducts(asins) {
     blocksInARow = result.outcome === 'bloccato' ? blocksInARow + 1 : 0;
   }
 
-  // Secondo tentativo per le pagine bloccate. Dai server di GitHub i blocchi
-  // arrivano soprattutto all'inizio del giro: dopo qualche pagina letta
-  // Amazon "conosce" la sessione (grazie ai cookie) e di solito le lascia passare.
-  const blocked = [...results].filter(([, result]) => result.outcome === 'bloccato').map(([asin]) => asin);
+  // Secondo tentativo per:
+  //  - le pagine bloccate: dai server di GitHub i blocchi arrivano soprattutto
+  //    all'inizio del giro; dopo qualche pagina letta Amazon "conosce" la
+  //    sessione (grazie ai cookie) e di solito le lascia passare
+  //  - le pagine lette prima che il CAP fosse impostato ("non verificabile")
+  const retry = [...results]
+    .filter(([, result]) => result.outcome === 'bloccato' || result.unverifiable)
+    .map(([asin]) => asin);
   const someRead = [...results.values()].some((result) => result.outcome === 'letto');
-  if (blocked.length > 0 && someRead) {
-    console.log(`[amazon] secondo tentativo per ${blocked.length} pagine bloccate`);
-    for (const asin of blocked) {
+  if (retry.length > 0 && someRead) {
+    console.log(`[amazon] secondo tentativo per ${retry.length} pagine`);
+    for (const asin of retry) {
       await sleep(randomBetween(MIN_PAUSE_MS, MAX_PAUSE_MS));
       const result = await readProduct(asin);
       console.log(`[amazon] ${asin} -> ${result.outcome}: ${result.message} (secondo tentativo)`);
