@@ -2,6 +2,15 @@
 #  PUBBLICAZIONE DEL SITO SU GITHUB PAGES
 #  Ogni volta che modifichi qualcosa nella cartella "site" e fai push,
 #  il sito online viene aggiornato automaticamente.
+#  Puoi anche avviarlo a mano: tab "Actions" > "Pubblica sito" > "Run workflow".
+#
+#  Il lavoro è diviso in due fasi ("job"):
+#   1. prepara  -> impacchetta la cartella "site" e la carica su GitHub
+#   2. pubblica -> mette online il pacchetto
+#  La fase 2 parte solo quando la 1 è completamente finita: così il
+#  pacchetto è sicuramente registrato da GitHub prima di essere pubblicato.
+#  (Facendo tutto in una fase sola, a volte la pubblicazione partiva troppo
+#  presto e falliva con l'errore "No artifacts named github-pages".)
 # =====================================================================
 
 name: Pubblica sito
@@ -10,29 +19,48 @@ on:
   push:
     branches: [main]
     paths: ["site/**"]
-  workflow_dispatch:
+  workflow_dispatch: # permette l'avvio manuale
 
+# I permessi che servono per pubblicare su GitHub Pages
 permissions:
   contents: read
   pages: write
   id-token: write
 
+# Se partono due pubblicazioni insieme, la seconda aspetta la prima
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  # -------------------------------------------------------------------
+  # Fase 1: prepara il pacchetto del sito
+  # -------------------------------------------------------------------
+  prepara:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scarica il codice
+        uses: actions/checkout@v5
+
+      - name: Prepara GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Impacchetta e carica il sito
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site # pubblica SOLO la cartella del sito
+
+  # -------------------------------------------------------------------
+  # Fase 2: pubblica il pacchetto
+  # -------------------------------------------------------------------
+  pubblica:
+    needs: prepara # parte solo quando "prepara" è finita senza errori
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          path: site # pubblica SOLO la cartella del sito
-      - id: deployment
+      - name: Metti online il sito
+        id: deployment
         uses: actions/deploy-pages@v4
