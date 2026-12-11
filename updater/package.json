@@ -1,0 +1,13 @@
+{
+  "name": "wishlist-updater",
+  "private": true,
+  "description": "Aggiorna prezzi e disponibilità della lista dei desideri e invia notifiche Telegram",
+  "type": "module",
+  "engines": {
+    "node": ">=20.6"
+  },
+  "scripts": {
+    "start": "node update.js",
+    "start:local": "node --env-file=.env update.js"
+  }
+}

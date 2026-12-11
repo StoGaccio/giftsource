@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>La mia lista dei desideri</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="page-header">
+    <h1>La mia lista dei desideri</h1>
+    <p class="subtitle">Idee regalo, nel caso ti servisse un suggerimento 🎁</p>
+  </header>
+
+  <main class="container">
+    <!-- Barra dei filtri: i pulsanti dei tag vengono creati da wishlist.js -->
+    <section class="toolbar">
+      <div id="tag-filters" class="tag-filters" aria-label="Filtra per tag"></div>
+      <label class="sort">
+        Ordina:
+        <select id="sort-select">
+          <option value="recent">Più recenti</option>
+          <option value="price-asc">Prezzo crescente</option>
+          <option value="price-desc">Prezzo decrescente</option>
+        </select>
+      </label>
+    </section>
+
+    <!-- Qui wishlist.js inserisce le schede dei prodotti -->
+    <p id="status-message" class="status-message">Caricamento…</p>
+    <section id="product-grid" class="product-grid"></section>
+  </main>
+
+  <footer class="page-footer">
+    <p>
+      I prezzi Amazon vengono aggiornati automaticamente più volte al giorno e possono
+      variare: il prezzo valido è quello mostrato su Amazon al momento dell'acquisto.
+    </p>
+    <!-- Visibile solo se in js/config.js è impostato il tag affiliato -->
+    <p id="affiliate-note" hidden>In qualità di Affiliato Amazon ricevo un guadagno dagli acquisti idonei.</p>
+  </footer>
+
+  <!-- type="module" permette di usare "import" tra i file JavaScript -->
+  <script type="module" src="js/wishlist.js"></script>
+</body>
+</html>

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Chiede ai motori di ricerca di non indicizzare questa pagina -->
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin – Lista dei desideri</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="page-header">
+    <h1>Pannello admin</h1>
+    <p class="subtitle"><a href="index.html">← Torna alla lista pubblica</a></p>
+  </header>
+
+  <main class="container">
+
+    <!-- ============ SEZIONE LOGIN (visibile se NON sei loggato) ============ -->
+    <section id="login-section" class="panel narrow" hidden>
+      <h2>Accedi</h2>
+      <form id="login-form" class="form">
+        <label>Email
+          <input type="email" name="email" required autocomplete="username">
+        </label>
+        <label>Password
+          <input type="password" name="password" required autocomplete="current-password">
+        </label>
+        <button type="submit" class="button">Entra</button>
+        <p id="login-error" class="error"></p>
+      </form>
+    </section>
+
+    <!-- ============ SEZIONE ADMIN (visibile se sei loggato) ============ -->
+    <section id="admin-section" hidden>
+      <div class="admin-bar">
+        <span id="admin-email"></span>
+        <button id="logout-button" type="button" class="button button-secondary">Esci</button>
+      </div>
+
+      <!-- Stato dell'aggiornatore automatico: il contenuto lo crea admin.js -->
+      <div class="panel">
+        <h2>Stato degli aggiornamenti</h2>
+        <div id="updater-status"><p class="muted">Caricamento…</p></div>
+      </div>
+
+      <!-- Modulo per aggiungere o modificare un prodotto -->
+      <div class="panel">
+        <h2 id="form-title">Aggiungi prodotto</h2>
+        <form id="product-form" class="form">
+          <input type="hidden" name="id">
+
+          <fieldset class="source-choice">
+            <legend>Negozio</legend>
+            <label><input type="radio" name="source" value="amazon" checked> Amazon</label>
+            <label><input type="radio" name="source" value="external"> Altro negozio</label>
+          </fieldset>
+
+          <label>Link del prodotto *
+            <input type="url" name="url" required placeholder="https://www.amazon.it/dp/...">
+          </label>
+
+          <!-- Spiegazione che cambia in base al negozio scelto -->
+          <p id="source-hint" class="hint"></p>
+
+          <!-- Campi mostrati solo per "Altro negozio" -->
+          <div class="external-only">
+            <label>Nome del negozio
+              <input type="text" name="shop_name" placeholder="Es. IKEA, Feltrinelli…">
+            </label>
+            <label>Prezzo (€)
+              <input type="number" name="price" step="0.01" min="0" placeholder="19.90">
+            </label>
+          </div>
+
+          <label>Titolo <span class="optional amazon-only">(facoltativo: se vuoto lo prende Amazon)</span>
+            <input type="text" name="title">
+          </label>
+
+          <label>Link immagine <span class="optional amazon-only">(facoltativo: se vuoto la prende Amazon)</span>
+            <input type="url" name="image_url" placeholder="https://...jpg">
+          </label>
+
+          <label>Tag <span class="optional">(separati da virgola)</span>
+            <input type="text" name="tags" placeholder="libri, casa, tecnologia">
+          </label>
+
+          <label>Nota <span class="optional">(visibile a tutti, es. "taglia M", "colore blu")</span>
+            <input type="text" name="note">
+          </label>
+
+          <div class="form-actions">
+            <button type="submit" class="button">Salva</button>
+            <button type="button" id="cancel-edit" class="button button-secondary" hidden>Annulla modifica</button>
+          </div>
+          <p id="form-message" class="form-message"></p>
+        </form>
+      </div>
+
+      <!-- Elenco dei prodotti già inseriti -->
+      <div class="panel">
+        <h2>Prodotti nella lista</h2>
+        <div class="table-wrapper">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th></th>
+                <th>Prodotto</th>
+                <th>Prezzo</th>
+                <th>Stato</th>
+                <th>Tag</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="product-rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="js/admin.js"></script>
+</body>
+</html>

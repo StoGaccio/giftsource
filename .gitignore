@@ -1,0 +1,7 @@
+# File con le chiavi segrete: non deve MAI finire su GitHub
+.env
+updater/.env
+
+node_modules/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,37 @@
+# =====================================================================
+#  AGGIORNAMENTO AUTOMATICO DEI PRODOTTI
+#  GitHub esegue questo job ogni 3 ore sui suoi server, gratis.
+#  Puoi anche avviarlo a mano: tab "Actions" > "Aggiorna prodotti" > "Run workflow".
+# =====================================================================
+
+name: Aggiorna prodotti
+
+on:
+  schedule:
+    # Formato cron (orario UTC): minuto 0, ogni 3 ore
+    - cron: "0 */3 * * *"
+  workflow_dispatch: # permette l'avvio manuale
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    # Le pagine Amazon si leggono una alla volta con qualche secondo di
+    # pausa: con molti prodotti ci vuole qualche minuto.
+    timeout-minutes: 20
+
+    steps:
+      - name: Scarica il codice
+        uses: actions/checkout@v5
+
+      - name: Installa Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Aggiorna prezzi e disponibilità
+        run: node updater/update.js
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
