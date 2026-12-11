@@ -430,6 +430,7 @@ function textOf(html) {
   if (!html) return '';
   const withoutTags = html
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ') // anche gli stili (CSS) non sono testo da leggere
     .replace(/<[^>]+>/g, ' ');
   return decodeEntities(withoutTags).replace(/\s+/g, ' ').trim();
 }
