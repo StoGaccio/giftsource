@@ -64,6 +64,42 @@ export async function saveRun(run) {
   );
 }
 
+// ---------------------------------------------------------------------
+// Immagini delle carte (spazio file "card-images" di Supabase Storage)
+// ---------------------------------------------------------------------
+
+const IMAGES_BUCKET = 'card-images';
+
+/**
+ * Copia un'immagine da un altro sito nello spazio file pubblico di Supabase
+ * e restituisce il nuovo link. Serve per i siti che vietano di mostrare
+ * le loro immagini direttamente (es. YGOPRODeck).
+ * `path` è il nome del file, es. "yugioh/46986414.jpg".
+ */
+export async function copyImageToStorage(sourceUrl, path) {
+  const image = await fetch(sourceUrl, { signal: AbortSignal.timeout(20_000) });
+  if (!image.ok) throw new Error(`immagine non scaricata (codice ${image.status})`);
+
+  const key = config.supabase.secretKey;
+  const headers = {
+    apikey: key,
+    'Content-Type': image.headers.get('content-type') || 'image/jpeg',
+    'x-upsert': 'true', // se il file c'è già, lo sostituisce
+  };
+  if (!key.startsWith('sb_')) headers.Authorization = `Bearer ${key}`;
+
+  const response = await fetch(`${config.supabase.url}/storage/v1/object/${IMAGES_BUCKET}/${path}`, {
+    method: 'POST',
+    headers,
+    body: await image.arrayBuffer(),
+  });
+  if (!response.ok) {
+    throw new Error(`Supabase: errore durante il salvataggio dell'immagine (${response.status}) ${await response.text()}`);
+  }
+
+  return `${config.supabase.url}/storage/v1/object/public/${IMAGES_BUCKET}/${path}`;
+}
+
 /** Cancella i resoconti più vecchi di `days` giorni. */
 export async function deleteOldRuns(days) {
   const limit = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();

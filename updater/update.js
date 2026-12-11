@@ -6,17 +6,25 @@
 //  Cosa fa:
 //   1. legge tutti i prodotti da Supabase
 //   2. prodotti Amazon  -> legge prezzo e disponibilità dalla pagina Amazon
-//   3. altri negozi     -> controlla solo che il link funzioni
-//   4. se un prodotto diventa NON disponibile -> messaggio su Telegram
-//   5. salva un resoconto dell'esecuzione, visibile nel pannello admin
-//   6. se l'aggiornamento non funziona -> messaggio su Telegram
+//   3. carte Cardmarket -> immagine e prezzo dai database delle carte
+//                          (una volta al giorno)
+//   4. altri negozi     -> controlla solo che il link funzioni
+//   5. se un prodotto diventa NON disponibile -> messaggio su Telegram
+//   6. salva un resoconto dell'esecuzione, visibile nel pannello admin
+//   7. se l'aggiornamento non funziona -> messaggio su Telegram
 //      (una volta sola, più un messaggio quando torna a funzionare)
 // =====================================================================
 
 import { checkConfig, config } from './lib/config.js';
-import { deleteOldRuns, getAllProducts, getLastRun, saveRun, updateProduct } from './lib/database.js';
+import { copyImageToStorage, deleteOldRuns, getAllProducts, getLastRun, saveRun, updateProduct } from './lib/database.js';
 import { readAmazonProducts, resolveAsinFromShortLink } from './lib/amazon.js';
+import { isCardmarketUrl, parseCardmarketUrl } from './lib/cardmarket.js';
+import { CARD_DATABASES, lookupCard } from './lib/cards.js';
 import { checkLink } from './lib/link-checker.js';
+
+// Le carte si aggiornano al massimo una volta ogni tante ore: i database
+// delle carte aggiornano i prezzi circa una volta al giorno.
+const CARD_REFRESH_HOURS = 20;
 import { escapeTelegramHtml, sendTelegramMessage } from './lib/telegram.js';
 
 // Il resoconto di questa esecuzione: si riempie man mano.
@@ -29,6 +37,7 @@ const report = {
   // mostrati nel pannello admin.
   warnings: [],
   amazon: { total: 0, read: 0, blocked: 0, failed: 0, skipped: 0 },
+  cards: { total: 0, updated: 0, notFound: 0, manual: 0 },
   links: { total: 0 },
 };
 
@@ -39,8 +48,10 @@ async function main() {
     const products = await getAllProducts();
     console.log(`Prodotti nella lista: ${products.length}`);
 
+    const external = products.filter((p) => p.source === 'external');
     await updateAmazonProducts(products.filter((p) => p.source === 'amazon'));
-    await updateExternalProducts(products.filter((p) => p.source === 'external'));
+    await updateCardmarketProducts(external.filter((p) => isCardmarketUrl(p.url)));
+    await updateExternalProducts(external.filter((p) => !isCardmarketUrl(p.url)));
   } catch (error) {
     // Errore imprevisto (es. Supabase non risponde): lo registriamo
     // comunque, così arriva l'avviso su Telegram.
@@ -123,6 +134,76 @@ async function updateAmazonProducts(products) {
   const { blocked, skipped, total } = report.amazon;
   if (blocked > 0 || skipped > 0) {
     logWarning(`Prodotti Amazon bloccati: ${blocked} su ${total}` + (skipped > 0 ? `, saltati: ${skipped}` : ''));
+  }
+}
+
+// ---------------------------------------------------------------------
+// Carte Cardmarket
+// Cardmarket blocca i controlli automatici, quindi il link non si
+// controlla: immagine e prezzo arrivano dai database delle carte.
+// ---------------------------------------------------------------------
+async function updateCardmarketProducts(products) {
+  for (const product of products) {
+    // Già aggiornata da poco: si salta (il prezzo non sarebbe cambiato)
+    const hoursSinceCheck = (Date.now() - new Date(product.last_checked_at ?? 0)) / (60 * 60 * 1000);
+    if (hoursSinceCheck < CARD_REFRESH_HOURS) continue;
+
+    report.cards.total++;
+    const card = parseCardmarketUrl(product.url);
+    const now = new Date().toISOString();
+
+    // Non è una carta singola (es. un box di buste) o il gioco non è supportato
+    const database = card?.isSingle ? CARD_DATABASES[card.game] : null;
+    if (!database) {
+      report.cards.manual++;
+      const message = card?.isSingle ? `Gioco "${card.game}" non supportato: dati da inserire a mano` : 'Prodotto Cardmarket: dati da inserire a mano';
+      const changes = { availability_message: message, last_checked_at: now };
+      if (!product.title && card?.title) changes.title = card.title; // titolo ricavato dal link
+      await saveProduct(product, changes);
+      continue;
+    }
+
+    let info;
+    try {
+      info = await lookupCard(card);
+    } catch (error) {
+      // Database non raggiungibile: si riprova al prossimo giro
+      logWarning(`Carta ${describe(product)}: ${database} non risponde (${error.message})`);
+      continue;
+    }
+
+    if (!info) {
+      report.cards.notFound++;
+      logWarning(`Carta ${describe(product)}: non trovata su ${database}`);
+      await saveProduct(product, { availability_message: `Carta non trovata su ${database}`, last_checked_at: now });
+      continue;
+    }
+
+    report.cards.updated++;
+    const changes = { availability_message: info.message, last_checked_at: now };
+    if (info.price !== null) {
+      changes.price = info.price;
+      changes.currency = 'EUR';
+    }
+    // Titolo e immagine: solo se non li hai già scritti tu nell'admin
+    if (!product.title) changes.title = card.title;
+    if (!product.image_url && info.imageUrl) changes.image_url = await prepareImage(product, info);
+    // Il database non ha l'immagine: lo scriviamo, così nell'admin sai che va aggiunta a mano
+    if (!product.image_url && !info.imageUrl) changes.availability_message += ` · immagine non disponibile su ${database}`;
+
+    await saveProduct(product, changes);
+    await new Promise((resolve) => setTimeout(resolve, 150)); // piccola pausa per non sovraccaricare i database
+  }
+}
+
+/** L'immagine da salvare: quella del database, o una sua copia su Supabase se il database lo richiede. */
+async function prepareImage(product, info) {
+  if (!info.rehostPath) return info.imageUrl;
+  try {
+    return await copyImageToStorage(info.imageUrl, info.rehostPath);
+  } catch (error) {
+    logWarning(`Immagine di ${describe(product)} non salvata: ${error.message}. Hai creato lo spazio "card-images"? (vedi README)`);
+    return undefined; // undefined = la colonna non viene modificata
   }
 }
 
@@ -265,6 +346,12 @@ function summaryText() {
       a.skipped > 0 && `saltati: ${a.skipped}`,
     ].filter(Boolean);
     parts.push(`Amazon: letti ${a.read} su ${a.total}` + (details.length > 0 ? ` (${details.join(', ')})` : ''));
+  }
+
+  const c = report.cards;
+  if (c.total > 0) {
+    const details = [c.notFound > 0 && `non trovate: ${c.notFound}`, c.manual > 0 && `da compilare a mano: ${c.manual}`].filter(Boolean);
+    parts.push(`Carte Cardmarket: aggiornate ${c.updated} su ${c.total}` + (details.length > 0 ? ` (${details.join(', ')})` : ''));
   }
 
   if (report.links.total > 0) parts.push(`Altri negozi: link controllati ${report.links.total}`);

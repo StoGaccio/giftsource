@@ -7,7 +7,16 @@
 
 import { CONFIG } from './config.js';
 import { supabase } from './supabase.js';
-import { escapeHtml, formatDate, formatPrice, productLink, safeUrl } from './utils.js';
+import {
+  CARD_GAMES,
+  escapeHtml,
+  formatDate,
+  formatPrice,
+  isCardmarketProduct,
+  parseCardmarketUrl,
+  productLink,
+  safeUrl,
+} from './utils.js';
 
 // Elementi della pagina che useremo
 const grid = document.getElementById('product-grid');
@@ -137,6 +146,12 @@ async function copyLink(button) {
   }, 2000);
 }
 
+/** true se il prezzo della carta arriva da solo dai database (Magic e Pokémon, vedi utils.js). */
+function cardPriceIsAutomatic(product) {
+  const card = parseCardmarketUrl(product.url);
+  return Boolean(card?.isSingle && CARD_GAMES[card.game]?.price);
+}
+
 /** Restituisce l'HTML di una singola scheda prodotto. */
 function productCard(product) {
   const link = productLink(product);
@@ -148,12 +163,18 @@ function productCard(product) {
   let badge = '<span class="badge badge-unknown">Da verificare</span>';
   if (product.is_available === true) badge = '<span class="badge badge-ok">Disponibile</span>';
   if (product.is_available === false) badge = '<span class="badge badge-ko">Non disponibile</span>';
+  // Le carte Cardmarket non hanno una disponibilità: si mostra solo che è una carta
+  const isCard = isCardmarketProduct(product);
+  if (isCard) badge = '<span class="badge badge-unknown">Carta</span>';
 
-  // Sotto il prezzo: per Amazon la data dell'ultimo aggiornamento
-  const priceNote =
-    product.source === 'amazon' && product.last_checked_at
-      ? `Prezzo aggiornato il ${formatDate(product.last_checked_at)}`
-      : '';
+  // Sotto il prezzo: la data dell'ultimo aggiornamento automatico del prezzo
+  let priceNote = '';
+  if (product.source === 'amazon' && product.last_checked_at) {
+    priceNote = `Prezzo aggiornato il ${formatDate(product.last_checked_at)}`;
+  }
+  if (isCard && product.price !== null && product.last_checked_at && cardPriceIsAutomatic(product)) {
+    priceNote = `Prezzo medio Cardmarket del ${formatDate(product.last_checked_at)}`;
+  }
 
   return `
     <article class="card ${product.is_available === false ? 'card-unavailable' : ''}">

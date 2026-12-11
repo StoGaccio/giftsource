@@ -142,3 +142,15 @@ grant select on public.updater_runs to authenticated;
 grant all on public.products, public.updater_runs to service_role;
 
 grant execute on function public.is_admin() to anon, authenticated;
+
+
+-- ---------------------------------------------------------------------
+-- 6. Spazio file per le immagini delle carte
+--    Alcuni database di carte (es. YGOPRODeck per Yu-Gi-Oh!) vietano di
+--    mostrare le loro immagini direttamente: l'aggiornatore le copia qui.
+--    "public = true" significa che chiunque può VEDERE le immagini (come
+--    sul sito); solo l'aggiornatore, con la chiave secret, può caricarle.
+-- ---------------------------------------------------------------------
+insert into storage.buckets (id, name, public)
+values ('card-images', 'card-images', true)
+on conflict (id) do nothing;

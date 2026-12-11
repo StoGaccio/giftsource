@@ -6,8 +6,8 @@
   <!-- Chiede ai motori di ricerca di non indicizzare questa pagina -->
   <meta name="robots" content="noindex, nofollow">
   <title>Admin – Giftsource</title>
-  <!-- "?v=2": numero di versione della grafica, tienilo uguale a quello di index.html -->
-  <link rel="stylesheet" href="css/style.css?v=2">
+  <!-- "?v=3": numero di versione della grafica, tienilo uguale a quello di index.html -->
+  <link rel="stylesheet" href="css/style.css?v=3">
   <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/StoGaccio/StoGaccio/refs/heads/main/bozzettino.png">
 </head>
 <body>
@@ -55,6 +55,7 @@
           <fieldset class="source-choice">
             <legend>Negozio</legend>
             <label><input type="radio" name="source" value="amazon" checked> Amazon</label>
+            <label><input type="radio" name="source" value="cardmarket"> Cardmarket</label>
             <label><input type="radio" name="source" value="external"> Altro negozio</label>
           </fieldset>
 
@@ -65,9 +66,10 @@
           <!-- Spiegazione che cambia in base al negozio scelto -->
           <p id="source-hint" class="hint"></p>
 
-          <!-- Campi mostrati solo per "Altro negozio" -->
+          <!-- Campi mostrati per "Cardmarket" e "Altro negozio" (non per Amazon) -->
           <div class="external-only">
-            <label>Nome del negozio
+            <!-- Il nome del negozio non serve per Cardmarket: è già "Cardmarket" -->
+            <label class="shop-name-field">Nome del negozio
               <input type="text" name="shop_name" placeholder="Es. IKEA, Feltrinelli…">
             </label>
             <label>Prezzo (€)
@@ -99,9 +101,35 @@
         </form>
       </div>
 
+      <!-- Aggiunta di molte carte Cardmarket in una volta sola -->
+      <div class="panel">
+        <h2>Aggiungi più carte Cardmarket</h2>
+        <form id="bulk-form" class="form">
+          <p class="hint">
+            Incolla i link delle carte, uno per riga. Il titolo viene preso dal link;
+            immagine e prezzo arrivano al prossimo aggiornamento automatico
+            (per Magic e Pokémon; per Yu-Gi-Oh! solo l'immagine).
+          </p>
+          <label>Link delle carte <span class="optional">(uno per riga)</span>
+            <textarea name="links" rows="6" placeholder="https://www.cardmarket.com/it/Pokemon/Products/Singles/..."></textarea>
+          </label>
+          <label>Tag per tutte queste carte <span class="optional">(separati da virgola)</span>
+            <input type="text" name="tags" placeholder="carte, pokemon">
+          </label>
+          <div class="form-actions">
+            <button type="submit" class="button">Aggiungi carte</button>
+          </div>
+          <p id="bulk-message" class="form-message"></p>
+        </form>
+      </div>
+
       <!-- Elenco dei prodotti già inseriti -->
       <div class="panel">
         <h2>Prodotti nella lista</h2>
+
+        <!-- Avviso dei prodotti senza immagine: lo riempie admin.js -->
+        <div id="missing-images" class="missing-images" hidden></div>
+
         <div class="table-wrapper">
           <table class="admin-table">
             <thead>

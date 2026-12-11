@@ -231,7 +231,8 @@ a { color: var(--color-accent); }
 .form input[type="url"],
 .form input[type="email"],
 .form input[type="password"],
-.form input[type="number"] {
+.form input[type="number"],
+.form textarea {
   font: inherit;
   font-weight: 400;
   padding: .55rem .7rem;
@@ -246,11 +247,13 @@ a { color: var(--color-accent); }
 .source-choice label { flex-direction: row; align-items: center; font-weight: 400; }
 
 /* Campi che cambiano in base al negozio scelto.
-   admin.js aggiunge la classe "is-amazon" al modulo quando è scelto Amazon. */
+   admin.js aggiunge al modulo la classe "is-amazon" quando è scelto Amazon
+   e "is-cardmarket" quando è scelto Cardmarket. */
 .external-only { display: flex; flex-direction: column; gap: 1rem; }
 .amazon-only { display: none; }
 .is-amazon .external-only { display: none; }
 .is-amazon .amazon-only { display: inline; }
+.is-cardmarket .shop-name-field { display: none; } /* il negozio è già "Cardmarket" */
 
 .form-actions { display: flex; gap: .75rem; }
 .form-message { margin: 0; color: var(--color-ok); }
@@ -267,6 +270,29 @@ a { color: var(--color-accent); }
 }
 .admin-table .actions { white-space: nowrap; }
 .thumb { width: 48px; height: 48px; object-fit: contain; }
+
+/* ---------- Prodotti senza immagine ---------- */
+
+.missing-images {
+  background: #fdf3dc;
+  color: #8a5a00;
+  border-radius: 8px;
+  padding: .75rem 1rem;
+  margin-bottom: 1rem;
+}
+.missing-images .button { margin-left: .5rem; }
+.row-missing-image { background: #fffaf0; }
+.thumb-missing {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed #e0b860;
+  border-radius: 8px;
+  font-size: 1.3rem;
+}
+.missing-image-note { color: #8a5a00; font-size: .8rem; font-weight: 600; }
 .muted { color: var(--color-muted); font-size: .8rem; }
 
 /* ---------- Stato degli aggiornamenti ---------- */
