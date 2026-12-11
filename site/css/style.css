@@ -41,6 +41,7 @@ a { color: var(--color-accent); }
 /* ---------- Intestazione e piè di pagina ---------- */
 
 .page-header {
+  position: relative; /* serve per posizionare il pulsante "Area admin" */
   text-align: center;
   padding: 2.5rem 1rem 1.5rem;
 }
@@ -56,10 +57,12 @@ a { color: var(--color-accent); }
   font-size: .85rem;
 }
 
-/* Link all'area admin: discreto, in fondo a destra */
-.admin-link { text-align: right; }
-.admin-link a { color: var(--color-muted); text-decoration: none; }
-.admin-link a:hover { text-decoration: underline; }
+/* Pulsante "Area admin": in alto a destra nell'intestazione */
+.admin-link {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+}
 
 /* ---------- Filtri ---------- */
 
