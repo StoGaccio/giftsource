@@ -10,6 +10,9 @@
 //   - Se Amazon cambia la struttura delle sue pagine, i punti di riferimento
 //     cercati nella pagina (es. id="productTitle") potrebbero non funzionare
 //     più. Sono tutti raccolti nella sezione 3, così si correggono facilmente.
+//   - I server di GitHub sono in America: prima di leggere le pagine
+//     indichiamo ad Amazon un CAP italiano (sezione 1b), altrimenti molti
+//     prodotti risulterebbero "non disponibili" perché non spediti negli USA.
 //   - Le condizioni d'uso di Amazon vietano la lettura automatica delle
 //     pagine: va bene per una lista personale, con poche richieste (vedi README).
 // =====================================================================
@@ -42,8 +45,37 @@ const BROWSER_HEADERS = {
   'Accept-Language': 'it-IT,it;q=0.9,en;q=0.8',
 };
 
+// Intestazioni in più per le richieste che una pagina fa "da sola" (in
+// JavaScript), come l'apertura del riquadro "Aggiorna posizione".
+const AJAX_HEADERS = { 'X-Requested-With': 'XMLHttpRequest', Accept: 'text/html,*/*' };
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const randomBetween = (min, max) => min + Math.random() * (max - min);
+
+// I "cookie" ricevuti da Amazon. Come fa un browser, li rimandiamo a ogni
+// richiesta: è così che Amazon si ricorda il CAP di consegna scelto.
+// Valgono solo per un giro di aggiornamento (al giro dopo si ricomincia).
+const cookies = new Map();
+
+/** Scarica un indirizzo di Amazon (es. "/dp/B0C4YNQMFF") mandando e salvando i cookie. */
+async function amazonFetch(path, { headers = {}, ...options } = {}) {
+  const allHeaders = { ...BROWSER_HEADERS, ...headers };
+  if (cookies.size > 0) allHeaders.Cookie = [...cookies].map(([name, value]) => `${name}=${value}`).join('; ');
+
+  const response = await fetch(`https://${config.amazon.domain}${path}`, {
+    ...options,
+    headers: allHeaders,
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+
+  // Ogni cookie arriva come "nome=valore; altre informazioni": teniamo nome e valore
+  for (const cookie of response.headers.getSetCookie()) {
+    const pair = cookie.split(';')[0];
+    const equals = pair.indexOf('=');
+    cookies.set(pair.slice(0, equals), pair.slice(equals + 1));
+  }
+  return response;
+}
 
 // ---------------------------------------------------------------------
 // 1. Lettura di più prodotti
@@ -57,6 +89,9 @@ const randomBetween = (min, max) => min + Math.random() * (max - min);
 export async function readAmazonProducts(asins) {
   const results = new Map();
   let blocksInARow = 0;
+
+  // Prima di tutto diciamo ad Amazon che la consegna è in Italia
+  if (asins.length > 0) await setDeliveryZip(asins);
 
   for (const [index, asin] of asins.entries()) {
     if (blocksInARow >= MAX_BLOCKS_IN_A_ROW) {
@@ -76,6 +111,67 @@ export async function readAmazonProducts(asins) {
 }
 
 // ---------------------------------------------------------------------
+// 1b. CAP di consegna
+//     Facciamo quello che fai tu nel browser: "Aggiorna posizione" in alto
+//     a sinistra, scrivi il CAP, "Applica". Servono tre richieste.
+// ---------------------------------------------------------------------
+
+/** Imposta il CAP di config.amazon.zipCode. Ci prova con al massimo 3 prodotti. */
+async function setDeliveryZip(asins) {
+  const zip = config.amazon.zipCode;
+  if (!zip) return false;
+
+  for (const asin of asins.slice(0, 3)) {
+    try {
+      if (await trySetDeliveryZip(asin, zip)) {
+        console.log(`[amazon] CAP di consegna impostato: ${zip}`);
+        return true;
+      }
+    } catch (error) {
+      console.warn(`[amazon] errore durante l'impostazione del CAP: ${error.message}`);
+    }
+    await sleep(randomBetween(MIN_PAUSE_MS, MAX_PAUSE_MS));
+  }
+
+  // Non è grave: si leggono comunque le pagine, ma per alcuni prodotti la
+  // disponibilità risulterà "non verificabile" (vedi readAvailability)
+  console.warn('[amazon] CAP di consegna non impostato: alcune disponibilità potrebbero non essere verificabili');
+  return false;
+}
+
+/** Un tentativo di impostare il CAP partendo dalla pagina di un prodotto. true se è riuscito. */
+async function trySetDeliveryZip(asin, zip) {
+  // 1. La pagina prodotto contiene il codice di sicurezza del riquadro
+  //    "Aggiorna posizione" e l'indirizzo per aprirlo
+  const page = decodeEntities(await (await amazonFetch(`/dp/${asin}`)).text());
+  const pageToken = firstMatch(page, PATTERNS.zipPageToken);
+  const boxPath = firstMatch(page, PATTERNS.zipBoxPath);
+  if (!pageToken || !boxPath) return false; // pagina bloccata, si prova col prossimo prodotto
+
+  // 2. Apriamo il riquadro: contiene un secondo codice, quello per salvare il CAP
+  const box = await (await amazonFetch(boxPath, { headers: { ...AJAX_HEADERS, 'anti-csrftoken-a2z': pageToken } })).text();
+  const saveToken = firstMatch(box, PATTERNS.zipSaveToken);
+  if (!saveToken) return false;
+
+  // 3. Mandiamo il CAP, come quando premi "Applica"
+  const response = await amazonFetch('/portal-migration/hz/glow/address-change?actionSource=glow', {
+    method: 'POST',
+    headers: { ...AJAX_HEADERS, 'anti-csrftoken-a2z': saveToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      locationType: 'LOCATION_INPUT',
+      zipCode: zip,
+      deviceType: 'web',
+      storeContext: 'generic',
+      pageType: 'Detail',
+      actionSource: 'glow',
+    }),
+  });
+  // Amazon risponde con un oggetto JSON: "successful": 1 vuol dire fatto
+  const answer = await response.json().catch(() => null);
+  return answer?.successful === 1;
+}
+
+// ---------------------------------------------------------------------
 // 2. Lettura di un prodotto
 // ---------------------------------------------------------------------
 
@@ -89,12 +185,10 @@ export async function readAmazonProducts(asins) {
  *     (isAvailable: true / false / null = "non si capisce, non cambiare nulla")
  */
 async function readProduct(asin) {
-  const url = `https://${config.amazon.domain}/dp/${asin}`;
-
   let response;
   let html;
   try {
-    response = await fetch(url, { headers: BROWSER_HEADERS, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    response = await amazonFetch(`/dp/${asin}`);
     html = await response.text();
   } catch (error) {
     const reason = error.name === 'TimeoutError' ? 'timeout' : error.message;
@@ -186,9 +280,19 @@ const PATTERNS = {
 
   // Indirizzo di consegna in alto nella pagina, su due righe:
   //   dal PC in Italia: "In consegna a <città>" / "Aggiorna posizione"
-  //   dai server di GitHub: "Il tuo indirizzo di consegna:" / "Stati Uniti"
+  //   con il CAP impostato: "Il tuo indirizzo di consegna:" / "20121"
+  //   dai server di GitHub, senza CAP: "Il tuo indirizzo di consegna:" / "Stati Uniti"
   deliveryLine1: /id="glow-ingress-line1"[^>]*>([\s\S]*?)<\/span>/,
   deliveryLine2: /id="glow-ingress-line2"[^>]*>([\s\S]*?)<\/span>/,
+
+  // Per impostare il CAP (sezione 1b). Si cercano nella pagina dopo aver
+  // convertito i codici HTML (&quot; -> "), per questo ci sono le virgolette.
+  //  - codice di sicurezza del riquadro: "anti-csrftoken-a2z":"…"}, "name":"glow-modal"
+  zipPageToken: /"anti-csrftoken-a2z":"([^"]+)"\},\s*"name":"glow-modal"/,
+  //  - indirizzo del riquadro: "url":"/portal-migration/hz/glow/get-rendered-address-selections?…"
+  zipBoxPath: /"url":"(\/portal-migration\/hz\/glow\/get-rendered-address-selections[^"]+)"/,
+  //  - nel riquadro, il codice per salvare: CSRF_TOKEN : "…"
+  zipSaveToken: /CSRF_TOKEN\s*:\s*"([^"]+)"/,
 };
 
 function parseProductPage(html) {
@@ -270,7 +374,9 @@ function deliveryCountry(html) {
   const line2 = textOf(firstMatch(html, PATTERNS.deliveryLine2));
   // Il paese compare solo nella forma "Il tuo indirizzo di consegna: <paese>"
   if (!line1.includes('indirizzo di consegna') || !line2) return null;
-  return line2.toLowerCase().includes('italia') ? null : line2;
+  // Un CAP (contiene numeri, es. "20121") o "Italia": la consegna è in Italia
+  if (/\d/.test(line2) || line2.toLowerCase().includes('italia')) return null;
+  return line2;
 }
 
 // ---------------------------------------------------------------------

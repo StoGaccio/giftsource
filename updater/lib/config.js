@@ -19,6 +19,12 @@ export const config = {
     // Il sito Amazon da cui leggere i prodotti
     domain: process.env.AMAZON_DOMAIN || 'www.amazon.it',
     currency: 'EUR',
+    // CAP di consegna da indicare ad Amazon prima di leggere le pagine.
+    // Senza, Amazon crede che i server di GitHub (che sono in America)
+    // vogliano la consegna negli Stati Uniti, e molti prodotti risultano
+    // "non disponibili". Va bene un CAP italiano qualsiasi (20121 = Milano):
+    // puoi mettere il tuo, ma ricorda che questo file è pubblico su GitHub.
+    zipCode: process.env.AMAZON_ZIP || '20121',
     // Se vale "1", le pagine Amazon che non si leggono bene (errore,
     // "non disponibile", disponibilità non chiara) vengono salvate nella
     // cartella updater/pagine-amazon, per capire cosa ha mostrato Amazon.
