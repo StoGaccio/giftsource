@@ -1,5 +1,5 @@
 -- =====================================================================
---  SCHEMA DEL DATABASE DELLA LISTA DEI DESIDERI
+--  GIFTSOURCE – SCHEMA DEL DATABASE
 --  Da eseguire in Supabase: menu "SQL Editor" > "New query",
 --  incolla tutto il file e premi "Run".
 --

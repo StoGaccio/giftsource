@@ -1,5 +1,5 @@
 // =====================================================================
-//  PAGINA PUBBLICA DELLA LISTA DEI DESIDERI
+//  GIFTSOURCE – PAGINA PUBBLICA DELLA LISTA DEI DESIDERI
 //  1. Scarica i prodotti da Supabase
 //  2. Crea i pulsanti per filtrare per tag
 //  3. Mostra le schede dei prodotti (filtrate e ordinate)

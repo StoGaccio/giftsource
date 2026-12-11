@@ -18,7 +18,7 @@ export async function checkLink(url) {
       method: 'GET', // alcuni siti non rispondono bene a HEAD
       redirect: 'follow',
       signal: AbortSignal.timeout(TIMEOUT_MS),
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; WishlistLinkChecker/1.0)' },
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; GiftsourceLinkChecker/1.0)' },
     });
     await response.body?.cancel(); // non ci serve il contenuto della pagina
 

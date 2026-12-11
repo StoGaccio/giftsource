@@ -1,6 +1,6 @@
-# 🎁 Lista dei desideri
+# 🎁 Giftsource
 
-Una lista dei desideri da condividere con chiunque:
+**Giftsource** è una lista dei desideri da condividere con chiunque:
 
 - **Pagina pubblica**: mostra i prodotti con prezzo, disponibilità e tag, e si possono filtrare per tag. Ogni prodotto ha un pulsante per **copiarne il link**.
 - **Pannello admin** (`admin.html`): per aggiungere, modificare ed eliminare prodotti, e per vedere se gli aggiornamenti automatici funzionano. Si accede con email e password.
@@ -75,7 +75,7 @@ Segui i passaggi in ordine. Ti servono circa 30–45 minuti.
 ### Passo 3 – Repository GitHub
 
 1. Crea un account su <https://github.com>, se non ce l'hai.
-2. Crea un **nuovo repository** **pubblico** (GitHub Pages è gratuito solo per i repository pubblici), per esempio `wishlist`.
+2. Crea un **nuovo repository** **pubblico** (GitHub Pages è gratuito solo per i repository pubblici), per esempio `giftsource`.
    Non aggiungere README né `.gitignore`: ci sono già.
 
 ### Passo 4 – Configura il sito
@@ -92,11 +92,11 @@ Queste informazioni sono pubbliche per natura, quindi possono stare su GitHub.
 Da un terminale (in VS Code: **Terminale** → **Nuovo terminale**):
 
 ```powershell
-cd Z:\Progetti\Wishlist
+cd Z:\Progetti\Giftsource
 git init -b main
 git add .
-git commit -m "Prima versione della lista dei desideri"
-git remote add origin https://github.com/IL-TUO-UTENTE/wishlist.git
+git commit -m "Prima versione di Giftsource"
+git remote add origin https://github.com/IL-TUO-UTENTE/giftsource.git
 git push -u origin main
 ```
 
@@ -113,8 +113,8 @@ Poi, su GitHub, apri il repository → **Settings** → **Secrets and variables*
 
 1. Nel repository vai su **Settings** → **Pages** → in **Source** scegli **GitHub Actions**.
 2. Vai nel tab **Actions** → **Pubblica sito** → **Run workflow**.
-3. Dopo circa un minuto il sito è online su `https://IL-TUO-UTENTE.github.io/wishlist/`.
-   Il pannello admin si trova su `https://IL-TUO-UTENTE.github.io/wishlist/admin.html`.
+3. Dopo circa un minuto il sito è online su `https://IL-TUO-UTENTE.github.io/giftsource/`.
+   Il pannello admin si trova su `https://IL-TUO-UTENTE.github.io/giftsource/admin.html`.
 
 ### Passo 7 – Prova tutto
 
@@ -181,7 +181,7 @@ In VS Code installa l'estensione **Live Server**, poi fai tasto destro su `site/
 **L'aggiornatore** (serve [Node.js](https://nodejs.org), versione 20.6 o successiva):
 
 ```powershell
-cd Z:\Progetti\Wishlist\updater
+cd Z:\Progetti\Giftsource\updater
 node test-amazon.js B0CFPWLGF2   # legge un prodotto Amazon e mostra cosa trova (non tocca il database)
 ```
 

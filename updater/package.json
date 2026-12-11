@@ -1,7 +1,7 @@
 {
-  "name": "wishlist-updater",
+  "name": "giftsource-updater",
   "private": true,
-  "description": "Aggiorna prezzi e disponibilità della lista dei desideri e invia notifiche Telegram",
+  "description": "Giftsource: aggiorna prezzi e disponibilità della lista dei desideri e invia notifiche Telegram",
   "type": "module",
   "engines": {
     "node": ">=20.6"

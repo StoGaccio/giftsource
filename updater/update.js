@@ -1,5 +1,5 @@
 // =====================================================================
-//  AGGIORNATORE DELLA LISTA DEI DESIDERI
+//  GIFTSOURCE – AGGIORNATORE AUTOMATICO
 //  Viene eseguito automaticamente da GitHub Actions ogni 3 ore
 //  (vedi .github/workflows/update-products.yml).
 //
@@ -158,7 +158,7 @@ async function saveAndNotify(product, changes) {
   if (becameUnavailable) {
     const title = changes.title || product.title || product.url;
     const sent = await notify(
-      `⚠️ <b>Prodotto non più disponibile</b>\n\n` +
+      `⚠️ <b>Giftsource: prodotto non più disponibile</b>\n\n` +
         `${escapeTelegramHtml(title)}\n` +
         `<i>${escapeTelegramHtml(changes.availability_message)}</i>\n\n` +
         `<a href="${escapeTelegramHtml(product.url)}">Apri il link</a>`,
@@ -215,7 +215,7 @@ async function finishRun() {
     // Il problema è appena iniziato: avvisiamo (una volta sola)
     const reasons = [...report.errors, ...report.warnings].slice(0, 5);
     const sent = await notify(
-      `❌ <b>L'aggiornamento della lista non funziona</b>\n\n` +
+      `❌ <b>Giftsource: l'aggiornamento non funziona</b>\n\n` +
         reasons.map((r) => `• ${escapeTelegramHtml(r)}`).join('\n') +
         `\n\nTrovi i dettagli nel pannello admin. Riceverai un messaggio quando tornerà a funzionare.`,
     );
@@ -224,7 +224,7 @@ async function finishRun() {
 
   if (!hasProblem && alertWasOpen) {
     // Il problema è risolto
-    const sent = await notify(`✅ <b>L'aggiornamento della lista funziona di nuovo</b>\n\n${escapeTelegramHtml(summaryText())}`);
+    const sent = await notify(`✅ <b>Giftsource: l'aggiornamento funziona di nuovo</b>\n\n${escapeTelegramHtml(summaryText())}`);
     alertOpen = !sent;
   }
 
