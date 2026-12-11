@@ -447,6 +447,13 @@ productRows.addEventListener('click', async (event) => {
 // programmati). In quel caso Telegram non può avvisarti: lo vedi solo qui.
 const MAX_HOURS_WITHOUT_RUNS = 6;
 
+// I nomi leggibili degli avvisi Telegram (le chiavi sono in updater/update.js, sendAlerts)
+const ALERT_NAMES = {
+  errori: 'errori',
+  'amazon-fermo': 'Amazon non si legge',
+  cap: 'CAP italiano non impostato',
+};
+
 // Come mostrare i tre esiti possibili
 const RUN_STATUS = {
   ok: { icon: '✅', label: 'Tutto ok', css: 'status-ok' },
@@ -501,9 +508,15 @@ function renderUpdaterStatus(runs) {
     ? `<p class="muted">Ultima lettura riuscita da Amazon: ${escapeHtml(formatDate(last.last_amazon_success_at))}</p>`
     : '';
 
-  const alert = last.alert_open
-    ? '<p class="muted">📨 Ti è stato inviato un avviso su Telegram. Riceverai un messaggio quando il problema sarà risolto.</p>'
-    : '';
+  // Gli avvisi Telegram ancora aperti (vedi sendAlerts in updater/update.js).
+  // Le righe salvate prima dell'elenco open_alerts hanno solo alert_open.
+  const openAlerts = (last.open_alerts ?? []).map((key) => ALERT_NAMES[key] ?? key);
+  let alert = '';
+  if (openAlerts.length > 0) {
+    alert = `<p class="muted">📨 Avvisi inviati su Telegram, non ancora risolti: ${escapeHtml(openAlerts.join(', '))}. Riceverai un messaggio per ognuno quando sarà risolto.</p>`;
+  } else if (last.alert_open) {
+    alert = '<p class="muted">📨 Ti è stato inviato un avviso su Telegram. Riceverai un messaggio quando il problema sarà risolto.</p>';
+  }
 
   return `
     ${banner}

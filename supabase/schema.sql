@@ -75,8 +75,12 @@ create table if not exists public.updater_runs (
   warnings               text[] not null default '{}',
 
   last_amazon_success_at timestamptz,                  -- ultima volta che Amazon è stato letto
-  alert_open             boolean not null default false -- true = avviso Telegram inviato, problema non ancora risolto
+  alert_open             boolean not null default false, -- true = almeno un avviso Telegram inviato e non ancora risolto
+  open_alerts            text[] not null default '{}'   -- quali avvisi sono aperti, es. {'cap','errori'}
 );
+
+-- Per chi aveva già creato la tabella prima che esistesse open_alerts
+alter table public.updater_runs add column if not exists open_alerts text[] not null default '{}';
 
 
 -- ---------------------------------------------------------------------

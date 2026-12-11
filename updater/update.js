@@ -11,8 +11,8 @@
 //   4. altri negozi     -> controlla solo che il link funzioni
 //   5. se un prodotto diventa NON disponibile -> messaggio su Telegram
 //   6. salva un resoconto dell'esecuzione, visibile nel pannello admin
-//   7. se l'aggiornamento non funziona -> messaggio su Telegram
-//      (una volta sola, più un messaggio quando torna a funzionare)
+//   7. se qualcosa non funziona -> messaggio su Telegram, uno per ogni
+//      tipo di problema (una volta sola, più un messaggio quando si risolve)
 // =====================================================================
 
 import { checkConfig, config } from './lib/config.js';
@@ -304,36 +304,8 @@ async function finishRun() {
   const amazonTooLong = hoursWithoutAmazon >= config.amazonAlertAfterHours;
   if (amazonTooLong) logWarning(`Nessun prodotto Amazon letto da ${Math.floor(hoursWithoutAmazon)} ore`);
 
-  // Il sistema del CAP italiano non ha funzionato: alcuni prodotti sono
-  // rimasti "non verificabili" (e per loro non arriverebbe l'avviso se
-  // finissero davvero esauriti)
-  const capFailed = report.amazon.unverifiable > 0;
-
-  // C'è un problema da segnalare? Errori veri, Amazon bloccato da troppo
-  // tempo, oppure il CAP non impostato.
-  const hasProblem = report.errors.length > 0 || amazonTooLong || capFailed;
-  const alertWasOpen = previous?.alert_open ?? false;
-  let alertOpen = alertWasOpen;
-
-  if (hasProblem && !alertWasOpen) {
-    // Il problema è appena iniziato: avvisiamo (una volta sola).
-    // L'avviso del CAP va in cima, così non si perde tra gli altri.
-    const capReason = capFailed ? [capFailedText()] : [];
-    const otherWarnings = report.warnings.filter((w) => !capReason.includes(w));
-    const reasons = [...report.errors, ...capReason, ...otherWarnings].slice(0, 5);
-    const sent = await notify(
-      `❌ <b>Giftsource: l'aggiornamento non funziona</b>\n\n` +
-        reasons.map((r) => `• ${escapeTelegramHtml(r)}`).join('\n') +
-        `\n\nTrovi i dettagli nel pannello admin. Riceverai un messaggio quando tornerà a funzionare.`,
-    );
-    alertOpen = sent; // se l'invio fallisce, riproviamo al prossimo giro
-  }
-
-  if (!hasProblem && alertWasOpen) {
-    // Il problema è risolto
-    const sent = await notify(`✅ <b>Giftsource: l'aggiornamento funziona di nuovo</b>\n\n${escapeTelegramHtml(summaryText())}`);
-    alertOpen = !sent;
-  }
+  // Avvisi su Telegram: ognuno per conto suo (vedi sendAlerts qui sotto)
+  const openAlerts = await sendAlerts(previous, { amazonTooLong, hoursWithoutAmazon });
 
   // Esito: 'errore' se ci sono errori, 'avvisi' se ci sono solo avvisi, altrimenti 'ok'
   let status = 'ok';
@@ -352,12 +324,87 @@ async function finishRun() {
       errors: report.errors,
       warnings: report.warnings,
       last_amazon_success_at: lastAmazonSuccess.toISOString(),
-      alert_open: alertOpen,
+      open_alerts: openAlerts,
+      alert_open: openAlerts.length > 0, // usato dal pannello admin
     });
     await deleteOldRuns(config.keepRunsForDays);
   } catch (error) {
     logError(error.message);
   }
+}
+
+// ---------------------------------------------------------------------
+// Avvisi su Telegram
+// Ogni tipo di problema ha il suo avviso, indipendente dagli altri:
+//  - quando il problema compare      -> messaggio ❌ (una volta sola)
+//  - finché dura                     -> nessun messaggio (niente ripetizioni ogni 3 ore)
+//  - quando si risolve               -> messaggio ✅
+// Gli avvisi "aperti" si salvano nella colonna open_alerts dello storico,
+// così il giro successivo sa quali sono già stati mandati.
+// ---------------------------------------------------------------------
+
+/** Manda gli avvisi necessari e restituisce l'elenco di quelli ancora aperti (es. ['cap']). */
+async function sendAlerts(previous, { amazonTooLong, hoursWithoutAmazon }) {
+  const footer = '\n\nTrovi i dettagli nel pannello admin. Riceverai un messaggio quando sarà risolto.';
+  const alerts = [
+    {
+      key: 'errori', // qualcosa si è rotto (es. Supabase o Telegram non rispondono)
+      active: report.errors.length > 0,
+      started: `❌ <b>Giftsource: errore durante l'aggiornamento</b>\n\n${bulletList(report.errors)}${footer}`,
+      ended: '✅ <b>Giftsource: gli errori sono risolti</b>',
+    },
+    {
+      key: 'amazon-fermo', // nessun prodotto Amazon letto da troppe ore
+      active: amazonTooLong,
+      started: `❌ <b>Giftsource: Amazon non si legge da ${Math.floor(hoursWithoutAmazon)} ore</b>\n\n${bulletList(report.warnings)}${footer}`,
+      ended: '✅ <b>Giftsource: Amazon si legge di nuovo</b>',
+    },
+    {
+      key: 'cap', // il CAP italiano non è stato impostato (vedi capFailedText)
+      active: report.amazon.unverifiable > 0,
+      // Nessuna pagina Amazon letta (es. tutte bloccate): non sappiamo se il
+      // CAP funziona, quindi non diciamo né "problema" né "risolto"
+      unknown: report.amazon.total > 0 && report.amazon.read === 0,
+      started: `❌ <b>Giftsource: CAP italiano non impostato su Amazon</b>\n\n${escapeTelegramHtml(capFailedText())}${footer}`,
+      ended: '✅ <b>Giftsource: il CAP italiano funziona di nuovo</b>',
+    },
+  ];
+
+  const wasOpen = previous?.open_alerts ?? [];
+  const stillOpen = [];
+
+  for (const alert of alerts) {
+    const alreadySent = wasOpen.includes(alert.key);
+
+    if (alert.unknown) {
+      if (alreadySent) stillOpen.push(alert.key); // non si sa: resta com'era
+    } else if (alert.active && !alreadySent) {
+      // Il problema è appena comparso: se l'invio fallisce, si riprova al prossimo giro
+      if (await notify(alert.started)) stillOpen.push(alert.key);
+    } else if (alert.active && alreadySent) {
+      stillOpen.push(alert.key); // già avvisato: non si ripete
+    } else if (!alert.active && alreadySent) {
+      // Il problema è risolto: se l'invio fallisce, resta aperto e si riprova
+      if (!(await notify(`${alert.ended}\n\n${escapeTelegramHtml(summaryText())}`))) stillOpen.push(alert.key);
+    }
+  }
+
+  // Errori NUOVI mentre l'avviso "errori" era già aperto: avvisiamo anche di questi
+  const previousErrors = previous?.errors ?? [];
+  const newErrors = report.errors.filter((error) => !previousErrors.includes(error));
+  if (wasOpen.includes('errori') && newErrors.length > 0) {
+    await notify(`❌ <b>Giftsource: nuovi errori</b>\n\n${bulletList(newErrors)}`);
+  }
+
+  return stillOpen;
+}
+
+/** Un elenco puntato per Telegram, al massimo 5 righe. */
+function bulletList(lines) {
+  return lines
+    .slice(0, 5)
+    .map((line) => `• ${escapeTelegramHtml(line)}`)
+    .join('\n');
 }
 
 /** Una riga che riassume l'esecuzione, es. "Amazon: letti 8 su 10 (bloccati: 2) · Altri negozi: link controllati 5". */
