@@ -90,9 +90,6 @@ export async function readAmazonProducts(asins) {
   const results = new Map();
   let blocksInARow = 0;
 
-  // Prima di tutto diciamo ad Amazon che la consegna è in Italia
-  if (asins.length > 0) await setDeliveryZip(asins);
-
   for (const [index, asin] of asins.entries()) {
     if (blocksInARow >= MAX_BLOCKS_IN_A_ROW) {
       console.warn(`[amazon] ${MAX_BLOCKS_IN_A_ROW} blocchi di fila: salto gli altri ${asins.length - index} prodotti`);
@@ -113,45 +110,52 @@ export async function readAmazonProducts(asins) {
 // ---------------------------------------------------------------------
 // 1b. CAP di consegna
 //     Facciamo quello che fai tu nel browser: "Aggiorna posizione" in alto
-//     a sinistra, scrivi il CAP, "Applica". Servono tre richieste.
+//     a sinistra, scrivi il CAP, "Applica".
+//     Si fa solo quando serve: la prima volta che una pagina prodotto dice
+//     che la consegna è all'estero (vedi readProduct). Da lì in poi Amazon
+//     se lo ricorda grazie ai cookie, fino alla fine del giro.
 // ---------------------------------------------------------------------
 
-/** Imposta il CAP di config.amazon.zipCode. Ci prova con al massimo 3 prodotti. */
-async function setDeliveryZip(asins) {
+// Quante volte, al massimo, proviamo a impostare il CAP in un giro
+let zipAttemptsLeft = 3;
+
+/**
+ * Imposta il CAP di config.amazon.zipCode partendo da una pagina prodotto
+ * appena scaricata (contiene i codici necessari). true se è riuscito.
+ */
+async function setDeliveryZip(pageHtml) {
   const zip = config.amazon.zipCode;
-  if (!zip) return false;
+  if (!zip || zipAttemptsLeft <= 0) return false;
+  zipAttemptsLeft--;
 
-  for (const asin of asins.slice(0, 3)) {
-    try {
-      if (await trySetDeliveryZip(asin, zip)) {
-        console.log(`[amazon] CAP di consegna impostato: ${zip}`);
-        return true;
-      }
-    } catch (error) {
-      console.warn(`[amazon] errore durante l'impostazione del CAP: ${error.message}`);
+  try {
+    const problem = await trySetDeliveryZip(pageHtml, zip);
+    if (!problem) {
+      console.log(`[amazon] CAP di consegna impostato: ${zip}`);
+      return true;
     }
-    await sleep(randomBetween(MIN_PAUSE_MS, MAX_PAUSE_MS));
+    console.warn(`[amazon] CAP non impostato: ${problem}`);
+  } catch (error) {
+    console.warn(`[amazon] CAP non impostato: ${error.message}`);
   }
-
-  // Non è grave: si leggono comunque le pagine, ma per alcuni prodotti la
-  // disponibilità risulterà "non verificabile" (vedi readAvailability)
-  console.warn('[amazon] CAP di consegna non impostato: alcune disponibilità potrebbero non essere verificabili');
   return false;
 }
 
-/** Un tentativo di impostare il CAP partendo dalla pagina di un prodotto. true se è riuscito. */
-async function trySetDeliveryZip(asin, zip) {
+/** I tre passi per impostare il CAP. Restituisce null se è andato tutto bene, altrimenti cosa non ha funzionato. */
+async function trySetDeliveryZip(pageHtml, zip) {
   // 1. La pagina prodotto contiene il codice di sicurezza del riquadro
   //    "Aggiorna posizione" e l'indirizzo per aprirlo
-  const page = decodeEntities(await (await amazonFetch(`/dp/${asin}`)).text());
+  const page = decodeEntities(pageHtml);
   const pageToken = firstMatch(page, PATTERNS.zipPageToken);
   const boxPath = firstMatch(page, PATTERNS.zipBoxPath);
-  if (!pageToken || !boxPath) return false; // pagina bloccata, si prova col prossimo prodotto
+  if (!pageToken || !boxPath) return 'passo 1, codici non trovati nella pagina prodotto';
+  await sleep(randomBetween(1_000, 2_000)); // come una persona che fa clic
 
   // 2. Apriamo il riquadro: contiene un secondo codice, quello per salvare il CAP
-  const box = await (await amazonFetch(boxPath, { headers: { ...AJAX_HEADERS, 'anti-csrftoken-a2z': pageToken } })).text();
-  const saveToken = firstMatch(box, PATTERNS.zipSaveToken);
-  if (!saveToken) return false;
+  const boxResponse = await amazonFetch(boxPath, { headers: { ...AJAX_HEADERS, 'anti-csrftoken-a2z': pageToken } });
+  const saveToken = firstMatch(await boxResponse.text(), PATTERNS.zipSaveToken);
+  if (!saveToken) return `passo 2, riquadro senza codice (risposta ${boxResponse.status})`;
+  await sleep(randomBetween(1_000, 2_000));
 
   // 3. Mandiamo il CAP, come quando premi "Applica"
   const response = await amazonFetch('/portal-migration/hz/glow/address-change?actionSource=glow', {
@@ -168,7 +172,7 @@ async function trySetDeliveryZip(asin, zip) {
   });
   // Amazon risponde con un oggetto JSON: "successful": 1 vuol dire fatto
   const answer = await response.json().catch(() => null);
-  return answer?.successful === 1;
+  return answer?.successful === 1 ? null : `passo 3, CAP rifiutato (risposta ${response.status})`;
 }
 
 // ---------------------------------------------------------------------
@@ -187,15 +191,24 @@ async function trySetDeliveryZip(asin, zip) {
 async function readProduct(asin) {
   let response;
   let html;
+  let result;
   try {
     response = await amazonFetch(`/dp/${asin}`);
     html = await response.text();
+    result = interpretPage(response, html);
+
+    // Amazon crede che la consegna sia all'estero: impostiamo il CAP
+    // italiano usando questa pagina, poi la scarichiamo di nuovo
+    if (result.unverifiable && (await setDeliveryZip(html))) {
+      await sleep(randomBetween(1_000, 2_000));
+      response = await amazonFetch(`/dp/${asin}`);
+      html = await response.text();
+      result = interpretPage(response, html);
+    }
   } catch (error) {
     const reason = error.name === 'TimeoutError' ? 'timeout' : error.message;
     return { outcome: 'errore', message: `Amazon non raggiungibile (${reason})` };
   }
-
-  const result = interpretPage(response, html);
 
   // Pagina letta male o prodotto "non disponibile": se richiesto, la salviamo
   // per poterla guardare con calma (vedi config.amazon.savePages)
