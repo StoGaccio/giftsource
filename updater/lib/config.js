@@ -19,6 +19,12 @@ export const config = {
     // Il sito Amazon da cui leggere i prodotti
     domain: process.env.AMAZON_DOMAIN || 'www.amazon.it',
     currency: 'EUR',
+    // Se vale "1", le pagine Amazon che non si leggono bene (errore,
+    // "non disponibile", disponibilità non chiara) vengono salvate nella
+    // cartella updater/pagine-amazon, per capire cosa ha mostrato Amazon.
+    // Su GitHub si attiva con la casella "Salva le pagine Amazon" quando
+    // avvii il job a mano.
+    savePages: process.env.SAVE_AMAZON_PAGES === '1',
   },
 
   // Dopo quante ore senza riuscire a leggere NESSUN prodotto Amazon

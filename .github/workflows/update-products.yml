@@ -11,6 +11,11 @@ on:
     # Formato cron (orario UTC): minuto 0, ogni 3 ore
     - cron: "0 */3 * * *"
   workflow_dispatch: # permette l'avvio manuale
+    inputs:
+      salva_pagine:
+        description: "Salva le pagine Amazon lette male (per capire cosa mostra Amazon)"
+        type: boolean
+        default: false
 
 jobs:
   update:
@@ -35,3 +40,16 @@ jobs:
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # "1" solo se hai spuntato la casella all'avvio manuale (nei giri automatici è vuoto)
+          SAVE_AMAZON_PAGES: ${{ inputs.salva_pagine && '1' || '' }}
+
+      # Le pagine salvate diventano un file .zip scaricabile in fondo alla
+      # pagina di questa esecuzione (sezione "Artifacts"), per 3 giorni.
+      - name: Rendi scaricabili le pagine Amazon salvate
+        if: ${{ always() && inputs.salva_pagine }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pagine-amazon
+          path: updater/pagine-amazon/
+          retention-days: 3
+          if-no-files-found: ignore

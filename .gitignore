@@ -2,6 +2,9 @@
 .env
 updater/.env
 
+# Pagine Amazon salvate per controllo (vedi SAVE_AMAZON_PAGES in updater/lib/config.js)
+updater/pagine-amazon/
+
 node_modules/
 .DS_Store
 Thumbs.db

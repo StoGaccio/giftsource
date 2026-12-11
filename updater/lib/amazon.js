@@ -14,7 +14,12 @@
 //     pagine: va bene per una lista personale, con poche richieste (vedi README).
 // =====================================================================
 
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { config } from './config.js';
+
+// Dove salvare le pagine con problemi (solo se config.amazon.savePages è attivo).
+// L'indirizzo è calcolato a partire da questo file: updater/pagine-amazon
+const PAGES_FOLDER = new URL('../pagine-amazon/', import.meta.url);
 
 const TIMEOUT_MS = 20_000;
 
@@ -94,6 +99,18 @@ async function readProduct(asin) {
     return { outcome: 'errore', message: `Amazon non raggiungibile (${reason})` };
   }
 
+  const result = interpretPage(response, html);
+
+  // Pagina letta male o prodotto "non disponibile": se richiesto, la salviamo
+  // per poterla guardare con calma (vedi config.amazon.savePages)
+  const looksWrong = result.outcome !== 'letto' || result.isAvailable !== true;
+  if (config.amazon.savePages && looksWrong) savePage(asin, html, result);
+
+  return result;
+}
+
+/** Decide cosa contiene la pagina scaricata: prodotto, captcha, errore… */
+function interpretPage(response, html) {
   // Pagina "non trovata": il prodotto è stato tolto da Amazon
   if (response.status === 404) {
     return { outcome: 'letto', isAvailable: false, message: 'Prodotto non più presente su Amazon', title: null, imageUrl: null, price: null };
@@ -108,6 +125,20 @@ async function readProduct(asin) {
   }
 
   return parseProductPage(html);
+}
+
+/** Salva la pagina in updater/pagine-amazon/ASIN.html (con l'esito scritto in cima). */
+function savePage(asin, html, result) {
+  try {
+    mkdirSync(PAGES_FOLDER, { recursive: true });
+    // Il commento in cima dice cosa ha capito l'aggiornatore; il browser non lo mostra
+    const note = `<!-- ${asin}: ${result.outcome} – ${result.message.replaceAll('--', '-')} -->\n`;
+    writeFileSync(new URL(`${asin}.html`, PAGES_FOLDER), note + html);
+    console.log(`[amazon] ${asin}: pagina salvata in updater/pagine-amazon`);
+  } catch (error) {
+    // Il salvataggio serve solo per controllare: se non riesce, si va avanti
+    console.warn(`[amazon] ${asin}: pagina non salvata (${error.message})`);
+  }
 }
 
 /** La pagina è il captcha "Non sono un robot" invece del prodotto? */
