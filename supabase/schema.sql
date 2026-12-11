@@ -121,3 +121,24 @@ create policy "Solo admin legge lo storico"
 -- Nota: l'aggiornatore automatico (GitHub Actions) usa la chiave "secret"
 -- (service_role), che ignora queste regole. Per questo quella chiave
 -- NON deve mai finire nel sito, ma solo nei "Secrets" di GitHub.
+
+
+-- ---------------------------------------------------------------------
+-- 5. Permessi di accesso alle tabelle
+--    Nei progetti Supabase recenti le tabelle create da SQL non sono
+--    accessibili finché non lo si permette esplicitamente. Senza queste
+--    righe il sito mostra "Impossibile caricare la lista".
+--    Le regole della sezione 4 restano valide: qui si dice CHI può usare
+--    le tabelle, lì si dice QUALI righe può leggere o modificare.
+--      anon          = i visitatori non loggati
+--      authenticated = chi ha fatto login (tu, nell'admin)
+--      service_role  = l'aggiornatore automatico
+-- ---------------------------------------------------------------------
+grant usage on schema public to anon, authenticated, service_role;
+
+grant select on public.products to anon, authenticated;
+grant insert, update, delete on public.products to authenticated;
+grant select on public.updater_runs to authenticated;
+grant all on public.products, public.updater_runs to service_role;
+
+grant execute on function public.is_admin() to anon, authenticated;
