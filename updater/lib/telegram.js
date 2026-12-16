@@ -14,9 +14,14 @@ export function escapeTelegramHtml(text) {
     .replaceAll('"', '&quot;');
 }
 
-/** Invia un messaggio. Il testo può contenere <b>, <i>, <a href="...">. */
-export async function sendTelegramMessage(text) {
+/**
+ * Invia un messaggio. Il testo può contenere <b>, <i>, <a href="...">.
+ * In cima viene aggiunto il nome dell'app (es. "🎁 Giftsource"), così se
+ * lo stesso bot manda le notifiche di più app sai sempre da dove arrivano.
+ */
+export async function sendTelegramMessage(message) {
   const url = `https://api.telegram.org/bot${config.telegram.botToken}/sendMessage`;
+  const text = `<b>${escapeTelegramHtml(config.appName)}</b>\n${message}`;
 
   const response = await fetch(url, {
     method: 'POST',

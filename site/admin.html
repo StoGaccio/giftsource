@@ -6,8 +6,8 @@
   <!-- Chiede ai motori di ricerca di non indicizzare questa pagina -->
   <meta name="robots" content="noindex, nofollow">
   <title>Admin – Giftsource</title>
-  <!-- "?v=3": numero di versione della grafica, tienilo uguale a quello di index.html -->
-  <link rel="stylesheet" href="css/style.css?v=3">
+  <!-- "?v=4": numero di versione della grafica, tienilo uguale a quello di index.html -->
+  <link rel="stylesheet" href="css/style.css?v=4">
   <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/StoGaccio/StoGaccio/refs/heads/main/bozzettino.png">
 </head>
 <body>
@@ -40,71 +40,111 @@
         <button id="logout-button" type="button" class="button button-secondary">Esci</button>
       </div>
 
-      <!-- Stato dell'aggiornatore automatico: il contenuto lo crea admin.js -->
+      <!-- Stato dell'aggiornatore automatico e prossimi controlli: il contenuto lo crea admin.js -->
       <div class="panel">
         <h2>Stato degli aggiornamenti</h2>
         <div id="updater-status"><p class="muted">Caricamento…</p></div>
+        <h3>Prossimi controlli</h3>
+        <div id="countdown"></div>
       </div>
 
-      <!-- Modulo per aggiungere o modificare un prodotto -->
+      <!-- Statistiche della lista: le crea admin-stats.js -->
+      <div class="panel">
+        <h2>Statistiche</h2>
+        <div id="stats"><p class="muted">Caricamento…</p></div>
+      </div>
+
+      <!-- ============ AGGIUNTA / MODIFICA DI UN PRODOTTO ============ -->
       <div class="panel">
         <h2 id="form-title">Aggiungi prodotto</h2>
-        <form id="product-form" class="form">
+        <form id="product-form" class="form" novalidate>
           <input type="hidden" name="id">
 
           <fieldset class="source-choice">
             <legend>Negozio</legend>
             <label><input type="radio" name="source" value="amazon" checked> Amazon</label>
+            <label><input type="radio" name="source" value="ebay"> eBay</label>
+            <label><input type="radio" name="source" value="etsy"> Etsy</label>
+            <label><input type="radio" name="source" value="aliexpress"> AliExpress</label>
             <label><input type="radio" name="source" value="cardmarket"> Cardmarket</label>
             <label><input type="radio" name="source" value="external"> Altro negozio</label>
+            <label><input type="radio" name="source" value="text"> Solo testo (senza link)</label>
           </fieldset>
 
-          <label>Link del prodotto *
-            <input type="url" name="url" required placeholder="https://www.amazon.it/dp/...">
+          <!-- data-for="...": l'elemento si vede solo per quei negozi (lo decide admin-form.js) -->
+          <label data-for="amazon ebay etsy aliexpress cardmarket external">Link del prodotto *
+            <!-- type="text" e non "url": così si può incollare anche un link senza https:// -->
+            <input type="text" name="url" inputmode="url" autocomplete="off" spellcheck="false">
           </label>
+
+          <!-- Avviso "questo prodotto è già nella lista" -->
+          <p id="duplicate-warning" class="warning" hidden></p>
 
           <!-- Spiegazione che cambia in base al negozio scelto -->
           <p id="source-hint" class="hint"></p>
 
-          <!-- Campi mostrati per "Cardmarket" e "Altro negozio" (non per Amazon) -->
-          <div class="external-only">
-            <!-- Il nome del negozio non serve per Cardmarket: è già "Cardmarket" -->
-            <label class="shop-name-field">Nome del negozio
+          <!-- Cardmarket: casella per passare all'aggiunta di più carte insieme -->
+          <label class="checkbox" data-for="cardmarket">
+            <input type="checkbox" id="bulk-toggle"> Aggiungi più carte insieme
+          </label>
+
+          <!-- Tutti i campi del singolo prodotto (nascosti se è attiva l'aggiunta di più carte) -->
+          <div id="single-fields" class="form-section">
+            <label data-for="external">Nome del negozio
               <input type="text" name="shop_name" placeholder="Es. IKEA, Feltrinelli…">
             </label>
-            <label>Prezzo (€)
-              <input type="number" name="price" step="0.01" min="0" placeholder="19.90">
+
+            <div class="price-row" data-for="ebay etsy aliexpress cardmarket external text">
+              <label>Prezzo <span class="optional" id="price-optional"></span>
+                <input type="number" name="price" step="0.01" min="0" placeholder="19.90">
+              </label>
+              <label>Valuta
+                <!-- Le opzioni le crea admin-form.js, dall'elenco CURRENCIES di utils.js -->
+                <select name="currency"></select>
+              </label>
+            </div>
+
+            <!-- Amazon: titolo e immagine arrivano da soli, quindi sono nascosti sotto "Avanzate" -->
+            <label class="checkbox" data-for="amazon">
+              <input type="checkbox" id="advanced-toggle"> Avanzate (titolo e immagine scelti da te)
             </label>
+
+            <div id="advanced-fields" class="form-section">
+              <label><span id="title-label">Titolo</span> <span class="optional" id="title-optional"></span>
+                <input type="text" name="title">
+              </label>
+
+              <label data-for="amazon ebay etsy aliexpress cardmarket external text">Link immagine <span class="optional" id="image-optional"></span>
+                <input type="text" name="image_url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://...jpg">
+              </label>
+              <!-- Anteprima dell'immagine inserita -->
+              <div id="image-preview" class="image-preview" hidden>
+                <img alt="Anteprima dell'immagine">
+                <span class="muted" id="image-preview-error" hidden>Immagine non caricabile: controlla il link.</span>
+              </div>
+            </div>
+
+            <!-- Tag: il menù con i tag già usati e i suggerimenti li crea tag-input.js -->
+            <label>Tag <span class="optional">(separati da virgola)</span>
+              <input type="text" name="tags" placeholder="libri, casa, tecnologia" autocomplete="off" data-tag-input>
+            </label>
+
+            <label>Nota <span class="optional">(visibile a tutti, es. "taglia M", "colore blu")</span>
+              <input type="text" name="note">
+            </label>
+
+            <div class="form-actions">
+              <button type="submit" class="button">Salva</button>
+              <button type="button" id="cancel-edit" class="button button-secondary" hidden>Annulla modifica</button>
+            </div>
+            <p id="form-message" class="form-message"></p>
           </div>
-
-          <label>Titolo <span class="optional amazon-only">(facoltativo: se vuoto lo prende Amazon)</span>
-            <input type="text" name="title">
-          </label>
-
-          <label>Link immagine <span class="optional amazon-only">(facoltativo: se vuoto la prende Amazon)</span>
-            <input type="url" name="image_url" placeholder="https://...jpg">
-          </label>
-
-          <label>Tag <span class="optional">(separati da virgola)</span>
-            <input type="text" name="tags" placeholder="libri, casa, tecnologia">
-          </label>
-
-          <label>Nota <span class="optional">(visibile a tutti, es. "taglia M", "colore blu")</span>
-            <input type="text" name="note">
-          </label>
-
-          <div class="form-actions">
-            <button type="submit" class="button">Salva</button>
-            <button type="button" id="cancel-edit" class="button button-secondary" hidden>Annulla modifica</button>
-          </div>
-          <p id="form-message" class="form-message"></p>
         </form>
-      </div>
 
-      <!-- Aggiunta di molte carte Cardmarket in una volta sola -->
-      <div class="panel">
-        <h2>Aggiungi più carte Cardmarket</h2>
-        <form id="bulk-form" class="form">
+        <!-- Aggiunta di molte carte Cardmarket in una volta sola.
+             È un modulo separato (i moduli non si possono mettere uno dentro l'altro):
+             si vede solo con "Cardmarket" scelto e la casella "Aggiungi più carte insieme" spuntata. -->
+        <form id="bulk-form" class="form bulk-form" hidden>
           <p class="hint">
             Incolla i link delle carte, uno per riga. Il titolo viene preso dal link;
             immagine e prezzo arrivano al prossimo aggiornamento automatico
@@ -114,7 +154,7 @@
             <textarea name="links" rows="6" placeholder="https://www.cardmarket.com/it/Pokemon/Products/Singles/..."></textarea>
           </label>
           <label>Tag per tutte queste carte <span class="optional">(separati da virgola)</span>
-            <input type="text" name="tags" placeholder="carte, pokemon">
+            <input type="text" name="tags" placeholder="carte, pokemon" autocomplete="off" data-tag-input>
           </label>
           <div class="form-actions">
             <button type="submit" class="button">Aggiungi carte</button>
@@ -123,11 +163,14 @@
         </form>
       </div>
 
-      <!-- Elenco dei prodotti già inseriti -->
+      <!-- ============ ELENCO DEI PRODOTTI ============ -->
       <div class="panel">
         <h2>Prodotti nella lista</h2>
 
-        <!-- Avviso dei prodotti senza immagine: lo riempie admin.js -->
+        <input type="search" id="admin-search" class="admin-search" placeholder="Cerca per nome, tag o negozio…">
+
+        <!-- Avvisi: prodotti doppi e prodotti senza immagine (li riempie admin.js) -->
+        <div id="duplicates-box" class="missing-images" hidden></div>
         <div id="missing-images" class="missing-images" hidden></div>
 
         <div class="table-wrapper">
@@ -145,6 +188,45 @@
             <tbody id="product-rows"></tbody>
           </table>
         </div>
+      </div>
+
+      <!-- ============ BUONO A SAPERSI (info generali della home) ============ -->
+      <div class="panel">
+        <h2>Buono a sapersi</h2>
+        <p class="hint">
+          Informazioni utili a chi ti fa un regalo (taglie, colori…), mostrate in cima alla lista pubblica.
+          Le traduzioni in inglese si inseriscono nella sezione "Da tradurre".
+        </p>
+        <div id="info-rows"></div>
+        <form id="info-form" class="form info-add">
+          <label>Informazione
+            <input type="text" name="label" list="info-suggestions" placeholder="Es. Taglia maglietta" required>
+          </label>
+          <label>Valore
+            <input type="text" name="value" placeholder="Es. M" required>
+          </label>
+          <button type="submit" class="button">Aggiungi</button>
+        </form>
+        <!-- Suggerimenti per il campo "Informazione": li crea admin-info.js -->
+        <datalist id="info-suggestions"></datalist>
+        <p id="info-message" class="form-message"></p>
+      </div>
+
+      <!-- ============ DA TRADURRE ============ -->
+      <div class="panel">
+        <h2>Da tradurre <span id="translate-count" class="count-badge" hidden></span></h2>
+        <p class="hint">
+          I testi che inserisci tu (tag, note, "Buono a sapersi") in inglese, per chi visita il sito in inglese.
+          Finché manca la traduzione, in inglese si vede il testo italiano.
+        </p>
+        <label class="checkbox">
+          <input type="checkbox" id="show-translated"> Mostra anche quelli già tradotti
+        </label>
+        <div id="translations"></div>
+        <div class="form-actions">
+          <button type="button" id="save-translations" class="button">Salva traduzioni</button>
+        </div>
+        <p id="translations-message" class="form-message"></p>
       </div>
     </section>
   </main>

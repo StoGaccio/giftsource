@@ -40,6 +40,10 @@ jobs:
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # Chiavi delle API di eBay: facoltative. Finché non le aggiungi
+          # nei Secrets, per eBay si controlla solo il link.
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
           # "1" solo se hai spuntato la casella all'avvio manuale (nei giri automatici è vuoto)
           SAVE_AMAZON_PAGES: ${{ inputs.salva_pagine && '1' || '' }}
 

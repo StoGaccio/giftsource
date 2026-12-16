@@ -1,29 +1,38 @@
 // =====================================================================
-//  PANNELLO ADMIN
+//  PANNELLO ADMIN – FILE PRINCIPALE
 //  - Login / logout con email e password (Supabase Auth)
-//  - Aggiunta, modifica ed eliminazione dei prodotti
-//  - Aggiunta di molte carte Cardmarket in una volta sola
+//  - Elenco dei prodotti (ricerca, doppioni, immagini mancanti)
 //  - Stato dell'aggiornatore automatico (è andato tutto bene?)
+//  Le altre sezioni sono in file separati:
+//    admin-form.js         modulo per aggiungere/modificare i prodotti
+//    admin-stats.js        statistiche e countdown dei prossimi controlli
+//    admin-info.js         "Buono a sapersi"
+//    admin-translations.js "Da tradurre"
+//    admin-data.js         i dati condivisi da tutte le sezioni
 //
-//  La sicurezza NON dipende da questo file: anche se qualcuno aprisse
+//  La sicurezza NON dipende da questi file: anche se qualcuno aprisse
 //  questa pagina, Supabase rifiuterebbe le modifiche di chi non è
 //  l'admin (vedi le regole in supabase/schema.sql).
 // =====================================================================
 
+import { data, loadData, onDataChange } from './admin-data.js';
+import { initProductForm, startEdit } from './admin-form.js';
+import { initInfo } from './admin-info.js';
+import { initStats } from './admin-stats.js';
+import { initTranslations } from './admin-translations.js';
 import { supabase } from './supabase.js';
 import {
-  CARD_GAMES,
   escapeHtml,
-  extractAsin,
   formatDate,
   formatPrice,
-  isAmazonUrl,
+  imageIsMissing,
   isCardmarketProduct,
-  isCardmarketUrl,
-  parseCardmarketUrl,
-  parseTags,
+  isTextOnly,
+  normalizeText,
+  productFingerprint,
   productLink,
   safeUrl,
+  shopName,
 } from './utils.js';
 
 // Elementi della pagina
@@ -33,21 +42,16 @@ const loginForm = document.getElementById('login-form');
 const loginError = document.getElementById('login-error');
 const adminEmail = document.getElementById('admin-email');
 const logoutButton = document.getElementById('logout-button');
-const productForm = document.getElementById('product-form');
-const formTitle = document.getElementById('form-title');
-const formMessage = document.getElementById('form-message');
-const sourceHint = document.getElementById('source-hint');
-const cancelEditButton = document.getElementById('cancel-edit');
 const productRows = document.getElementById('product-rows');
 const updaterStatus = document.getElementById('updater-status');
-const bulkForm = document.getElementById('bulk-form');
-const bulkMessage = document.getElementById('bulk-message');
 const missingImagesBox = document.getElementById('missing-images');
+const duplicatesBox = document.getElementById('duplicates-box');
+const adminSearch = document.getElementById('admin-search');
 
-// Prodotti caricati (servono per riempire il modulo quando si preme "Modifica")
-let products = [];
-// true = nell'elenco si vedono solo i prodotti senza immagine
-let showOnlyMissingImages = false;
+// Cosa mostra l'elenco: 'all' = tutti, 'missing' = senza immagine, 'duplicates' = doppi
+let listFilter = 'all';
+let searchText = '';
+let started = false; // true dopo il primo login (le sezioni si preparano una volta sola)
 
 // =====================================================================
 // 1. AUTENTICAZIONE
@@ -65,11 +69,25 @@ function showSection(session) {
   const loggedIn = Boolean(session);
   loginSection.hidden = loggedIn;
   adminSection.hidden = !loggedIn;
+  if (!loggedIn) return;
 
-  if (loggedIn) {
-    adminEmail.textContent = `Accesso come ${session.user.email}`;
-    loadUpdaterStatus();
-    loadProducts();
+  adminEmail.textContent = `Accesso come ${session.user.email}`;
+  if (!started) {
+    started = true;
+    initProductForm();
+    initInfo();
+    initTranslations();
+    initStats();
+  }
+  reload();
+}
+
+/** Riscarica tutti i dati; se qualcosa va storto lo scrive nell'elenco. */
+async function reload() {
+  try {
+    await loadData();
+  } catch (error) {
+    productRows.innerHTML = `<tr><td colspan="6" class="error">${escapeHtml(error.message)}</td></tr>`;
   }
 }
 
@@ -89,320 +107,122 @@ loginForm.addEventListener('submit', async (event) => {
 
 logoutButton.addEventListener('click', () => supabase.auth.signOut());
 
-// =====================================================================
-// 2. MODULO PRODOTTO
-// =====================================================================
-
-// Quando cambia il negozio scelto, mostra/nasconde i campi giusti
-productForm.addEventListener('change', (event) => {
-  if (event.target.name === 'source') updateFormForSource();
-});
-
-// Quando incolli un link, sceglie da solo il negozio giusto.
-// Per Cardmarket scrive anche il titolo, ricavandolo dal link.
-productForm.elements.url.addEventListener('input', () => {
-  const f = productForm.elements;
-  const url = f.url.value.trim();
-  if (!url) return;
-
-  if (isAmazonUrl(url)) f.source.value = 'amazon';
-  else if (isCardmarketUrl(url)) {
-    f.source.value = 'cardmarket';
-    const card = parseCardmarketUrl(url);
-    if (card && !f.title.value.trim()) f.title.value = card.title;
-  } else f.source.value = 'external';
-
-  updateFormForSource();
-});
-
-// Mostra i campi giusti e la spiegazione adatta al negozio scelto
-function updateFormForSource() {
-  const source = productForm.elements.source.value;
-  // Le classi sul <form> decidono quali campi mostrare (vedi style.css)
-  productForm.classList.toggle('is-amazon', source === 'amazon');
-  productForm.classList.toggle('is-cardmarket', source === 'cardmarket');
-
-  if (source === 'amazon') {
-    sourceHint.textContent =
-      'Prezzo, disponibilità, titolo e immagine verranno letti dalla pagina Amazon al prossimo aggiornamento automatico (entro 3 ore).';
-  } else if (source === 'cardmarket') {
-    sourceHint.textContent = cardmarketHint(productForm.elements.url.value.trim());
-  } else {
-    sourceHint.textContent = "Per gli altri negozi inserisci tu i dati: l'aggiornatore controllerà solo che il link funzioni.";
-  }
-}
-updateFormForSource();
-
-/** La spiegazione per un link Cardmarket: cosa arriverà da solo e cosa va inserito a mano. */
-function cardmarketHint(url) {
-  const card = parseCardmarketUrl(url);
-  const game = card?.isSingle ? CARD_GAMES[card.game] : null;
-
-  if (!card) return 'Incolla il link della carta da Cardmarket: il titolo verrà ricavato dal link.';
-  if (!game) {
-    return card.isSingle
-      ? `Il gioco "${card.game}" non è supportato: inserisci tu prezzo e immagine.`
-      : 'Non è una carta singola: inserisci tu prezzo e immagine.';
-  }
-  if (!game.price) {
-    return `${game.label}: l'immagine arriverà da ${game.database} al prossimo aggiornamento. Il prezzo inseriscilo tu.`;
-  }
-  return `${game.label}: immagine e prezzo arriveranno da ${game.database} al prossimo aggiornamento, e il prezzo verrà aggiornato ogni giorno.`;
-}
-
-productForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  showFormMessage('Salvataggio…');
-
-  const f = productForm.elements;
-  const id = f.id.value;
-  const url = f.url.value.trim();
-  // Nel database Cardmarket è un "altro negozio" con il nome "Cardmarket":
-  // la scelta "Cardmarket" esiste solo nel modulo, per comodità.
-  const isCardmarket = f.source.value === 'cardmarket';
-  const source = isCardmarket ? 'external' : f.source.value;
-
-  if (f.source.value === 'amazon' && !isAmazonUrl(url)) {
-    showFormMessage('Questo non sembra un link Amazon: scegli "Altro negozio".', true);
-    return;
-  }
-  if (isCardmarket && !isCardmarketUrl(url)) {
-    showFormMessage('Questo non sembra un link Cardmarket: scegli "Altro negozio".', true);
-    return;
-  }
-
-  const previous = products.find((p) => String(p.id) === id);
-  // Prodotto nuovo, link cambiato o negozio cambiato: va ricontrollato da zero
-  const needsRecheck = !previous || previous.url !== url || previous.source !== source;
-
-  // L'ASIN si ricava dal link. Per i link brevi (amzn.eu…) non è nel link:
-  // lo ricava l'aggiornatore, quindi se il link non è cambiato teniamo quello già salvato.
-  let asin = null;
-  if (source === 'amazon') asin = needsRecheck ? extractAsin(url) : previous.asin ?? extractAsin(url);
-
-  // I dati da salvare. I nomi corrispondono alle colonne della tabella.
-  const row = {
-    source,
-    url,
-    asin,
-    title: f.title.value.trim() || null,
-    image_url: f.image_url.value.trim() || null,
-    tags: parseTags(f.tags.value),
-    note: f.note.value.trim() || null,
-  };
-
-  if (source === 'external') {
-    row.shop_name = isCardmarket ? 'Cardmarket' : f.shop_name.value.trim() || null;
-    row.price = f.price.value === '' ? null : Number(f.price.value);
-  } else {
-    row.shop_name = null;
-  }
-
-  // Se va ricontrollato, azzeriamo la disponibilità
-  if (needsRecheck) {
-    row.is_available = null;
-    row.availability_message = null;
-    row.last_checked_at = null;
-    if (source === 'amazon') row.price = null;
-  }
-
-  // id presente = modifica, id vuoto = nuovo prodotto
-  const { error } = id
-    ? await supabase.from('products').update(row).eq('id', id)
-    : await supabase.from('products').insert(row);
-
-  if (error) {
-    console.error(error);
-    showFormMessage(`Errore: ${error.message}`, true);
-    return;
-  }
-
-  resetForm();
-  showFormMessage(id ? 'Prodotto aggiornato ✔' : 'Prodotto aggiunto ✔');
-  loadProducts();
-});
-
-cancelEditButton.addEventListener('click', resetForm);
-
-/** Riempie il modulo con i dati di un prodotto esistente. */
-function startEdit(product) {
-  const f = productForm.elements;
-  f.id.value = product.id;
-  f.source.value = isCardmarketProduct(product) ? 'cardmarket' : product.source;
-  f.url.value = product.url;
-  f.shop_name.value = product.shop_name ?? '';
-  f.price.value = product.source === 'external' ? product.price ?? '' : '';
-  f.title.value = product.title ?? '';
-  f.image_url.value = product.image_url ?? '';
-  f.tags.value = product.tags.join(', ');
-  f.note.value = product.note ?? '';
-
-  updateFormForSource();
-  formTitle.textContent = 'Modifica prodotto';
-  cancelEditButton.hidden = false;
-  productForm.scrollIntoView({ behavior: 'smooth' });
-}
-
-function resetForm() {
-  productForm.reset();
-  productForm.elements.id.value = '';
-  updateFormForSource();
-  formTitle.textContent = 'Aggiungi prodotto';
-  cancelEditButton.hidden = true;
-  showFormMessage('');
-}
-
-function showFormMessage(text, isError = false) {
-  formMessage.textContent = text;
-  formMessage.classList.toggle('error', isError);
-}
-
-// =====================================================================
-// 2b. AGGIUNTA DI PIÙ CARTE CARDMARKET
-//     Un link per riga: per ognuno si crea una carta con il titolo
-//     ricavato dal link. Immagine e prezzo arrivano con l'aggiornatore.
-// =====================================================================
-
-bulkForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-
-  const lines = bulkForm.elements.links.value
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
-  const tags = parseTags(bulkForm.elements.tags.value);
-
-  const alreadyInList = new Set(products.map((p) => p.url));
-  const rows = []; // le carte da aggiungere
-  const notCardmarket = []; // le righe che non sono link Cardmarket
-  let duplicates = 0; // i link già presenti nella lista
-
-  for (const line of lines) {
-    const card = parseCardmarketUrl(line);
-    if (!card) {
-      notCardmarket.push(line);
-      continue;
-    }
-    if (alreadyInList.has(line)) {
-      duplicates++;
-      continue;
-    }
-    alreadyInList.add(line); // evita i doppioni anche dentro lo stesso elenco
-    rows.push({ source: 'external', url: line, shop_name: 'Cardmarket', title: card.title, tags });
-  }
-
-  if (rows.length === 0) {
-    showBulkMessage('Nessuna carta nuova da aggiungere: controlla che siano link di Cardmarket.', true);
-    return;
-  }
-
-  showBulkMessage('Salvataggio…');
-  // Un solo salvataggio per tutte le carte insieme
-  const { error } = await supabase.from('products').insert(rows);
-  if (error) {
-    console.error(error);
-    showBulkMessage(`Errore: ${error.message}`, true);
-    return;
-  }
-
-  // Nel riquadro restano solo le righe scartate, per poterle correggere
-  bulkForm.elements.links.value = notCardmarket.join('\n');
-
-  const parts = [`Aggiunte ${rows.length} carte ✔`];
-  if (duplicates > 0) parts.push(`${duplicates} erano già nella lista`);
-  if (notCardmarket.length > 0) parts.push(`${notCardmarket.length} righe non sono link Cardmarket e sono rimaste nel riquadro`);
-  showBulkMessage(parts.join(' · '));
-
-  loadProducts();
-});
-
-function showBulkMessage(text, isError = false) {
-  bulkMessage.textContent = text;
-  bulkMessage.classList.toggle('error', isError);
-}
-
-// =====================================================================
-// 3. ELENCO PRODOTTI
-// =====================================================================
-
-async function loadProducts() {
-  const { data, error } = await supabase
-    .from('products')
-    .select('*')
-    .order('created_at', { ascending: false });
-
-  if (error) {
-    productRows.innerHTML = `<tr><td colspan="6" class="error">${escapeHtml(error.message)}</td></tr>`;
-    return;
-  }
-
-  products = data;
+// Ogni volta che i dati vengono riscaricati, ridisegniamo elenco e stato
+onDataChange(() => {
   renderProducts();
+  updaterStatus.innerHTML = data.runsError
+    ? `<p class="error">Impossibile leggere lo stato: ${escapeHtml(data.runsError.message)}</p>`
+    : renderUpdaterStatus(data.runs.slice(0, 10));
+});
+
+// =====================================================================
+// 2. ELENCO PRODOTTI
+// =====================================================================
+
+adminSearch.addEventListener('input', () => {
+  searchText = normalizeText(adminSearch.value);
+  renderProducts();
+});
+
+/** I gruppi di prodotti doppi: es. [[prodottoA, copiaDiA], [prodottoB, copiaDiB]]. */
+function duplicateGroups() {
+  const groups = new Map();
+  for (const product of data.products) {
+    const fingerprint = productFingerprint(product);
+    if (!fingerprint) continue;
+    if (!groups.has(fingerprint)) groups.set(fingerprint, []);
+    groups.get(fingerprint).push(product);
+  }
+  return [...groups.values()].filter((group) => group.length > 1);
 }
 
-/** Disegna l'elenco dei prodotti e l'avviso delle immagini mancanti. */
-function renderProducts() {
-  const missing = products.filter(imageIsMissing);
+/** true se il prodotto corrisponde alla ricerca (nome, tag, negozio, nota). */
+function matchesSearch(product) {
+  if (!searchText) return true;
+  const searchable = normalizeText([product.title, product.url, product.note, shopName(product), ...product.tags].join(' '));
+  return searchText.split(' ').every((word) => searchable.includes(word));
+}
 
-  // Avviso in cima all'elenco, solo se ci sono immagini da aggiungere
-  if (missing.length === 0) showOnlyMissingImages = false;
+/** Disegna l'elenco dei prodotti e gli avvisi in cima (doppi, immagini mancanti). */
+function renderProducts() {
+  const missing = data.products.filter(imageIsMissing);
+  const duplicates = duplicateGroups();
+  const duplicateIds = new Set(duplicates.flat().map((p) => p.id));
+
+  // Se un filtro non ha più niente da mostrare, si torna a "tutti"
+  if (listFilter === 'missing' && missing.length === 0) listFilter = 'all';
+  if (listFilter === 'duplicates' && duplicates.length === 0) listFilter = 'all';
+
+  // Avviso dei prodotti doppi
+  duplicatesBox.hidden = duplicates.length === 0;
+  duplicatesBox.innerHTML = `
+    ⚠️ <strong>${duplicates.length === 1 ? '1 prodotto è' : `${duplicates.length} prodotti sono`} nella lista più di una volta:</strong>
+    ${duplicates.map((group) => `«${escapeHtml(group[0].title || group[0].url)}» (${group.length} volte)`).join(', ')}.
+    Elimina le copie che non servono.
+    <button type="button" class="button button-secondary button-small" data-filter="duplicates">
+      ${listFilter === 'duplicates' ? 'Mostra tutti' : 'Mostra solo questi'}
+    </button>`;
+
+  // Avviso dei prodotti senza immagine
   missingImagesBox.hidden = missing.length === 0;
   missingImagesBox.innerHTML = `
     🖼️ <strong>${missing.length === 1 ? '1 prodotto è' : `${missing.length} prodotti sono`} senza immagine.</strong>
     Aggiungila con "Modifica" → "Link immagine".
-    <button type="button" id="toggle-missing" class="button button-secondary button-small">
-      ${showOnlyMissingImages ? 'Mostra tutti' : 'Mostra solo questi'}
+    <button type="button" class="button button-secondary button-small" data-filter="missing">
+      ${listFilter === 'missing' ? 'Mostra tutti' : 'Mostra solo questi'}
     </button>`;
 
-  const visible = showOnlyMissingImages ? missing : products;
-  productRows.innerHTML = visible.map(productRow).join('');
+  let visible = data.products;
+  if (listFilter === 'missing') visible = missing;
+  if (listFilter === 'duplicates') visible = data.products.filter((p) => duplicateIds.has(p.id));
+  visible = visible.filter(matchesSearch);
+
+  productRows.innerHTML =
+    visible.map((product) => productRow(product, duplicateIds.has(product.id))).join('') ||
+    '<tr><td colspan="6" class="muted">Nessun prodotto trovato.</td></tr>';
 }
 
-// Pulsante "Mostra solo questi" / "Mostra tutti" dell'avviso
-missingImagesBox.addEventListener('click', (event) => {
-  if (!event.target.closest('#toggle-missing')) return;
-  showOnlyMissingImages = !showOnlyMissingImages;
-  renderProducts();
-});
-
-/**
- * true se il prodotto non ha l'immagine e non la riceverà da solo,
- * quindi va aggiunta a mano. Amazon e le carte dei giochi supportati
- * la ricevono dall'aggiornatore: per loro lo diciamo solo dopo il primo
- * aggiornamento (last_checked_at), se l'immagine non è arrivata.
- */
-function imageIsMissing(product) {
-  if (product.image_url) return false;
-
-  const card = isCardmarketProduct(product) ? parseCardmarketUrl(product.url) : null;
-  const arrivesByItself = product.source === 'amazon' || Boolean(card?.isSingle && CARD_GAMES[card.game]);
-
-  return !arrivesByItself || Boolean(product.last_checked_at);
+// Pulsanti "Mostra solo questi" / "Mostra tutti" degli avvisi
+for (const box of [missingImagesBox, duplicatesBox]) {
+  box.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-filter]');
+    if (!button) return;
+    listFilter = listFilter === button.dataset.filter ? 'all' : button.dataset.filter;
+    renderProducts();
+  });
 }
 
-function productRow(product) {
+function productRow(product, isDuplicate) {
   const image = safeUrl(product.image_url);
   const missingImage = imageIsMissing(product);
-  const title = product.title || '(titolo in arrivo da Amazon)';
-  const shop = product.source === 'amazon' ? 'Amazon' : product.shop_name || 'Altro negozio';
+  const textOnly = isTextOnly(product);
+  const title = product.title || (product.source === 'amazon' ? '(titolo in arrivo da Amazon)' : '(senza titolo)');
+  const shop = textOnly ? 'Idea solo testo' : shopName(product) || 'Altro negozio';
+  const link = productLink(product);
 
   let status = '⏳ Da verificare';
   if (product.is_available === true) status = '✅ Disponibile';
   if (product.is_available === false) status = '❌ Non disponibile';
   // Le carte Cardmarket non hanno una disponibilità: c'è solo il prezzo indicativo
   if (isCardmarketProduct(product)) status = product.last_checked_at ? '🃏 Carta' : '⏳ In attesa dei dati';
+  if (textOnly) status = '💡 Idea';
 
   const details = [product.availability_message, product.last_checked_at && `controllato ${formatDate(product.last_checked_at)}`]
     .filter(Boolean)
     .join(' · ');
 
+  const notes = [
+    missingImage && '<div class="missing-image-note">Immagine mancante: aggiungila con "Modifica"</div>',
+    isDuplicate && '<div class="missing-image-note">Doppione: questo prodotto è nella lista più di una volta</div>',
+  ].filter(Boolean);
+
   return `
-    <tr class="${missingImage ? 'row-missing-image' : ''}">
+    <tr class="${missingImage || isDuplicate ? 'row-missing-image' : ''}">
       <td>${image ? `<img class="thumb" src="${escapeHtml(image)}" alt="">` : missingImage ? '<div class="thumb-missing">🖼️</div>' : ''}</td>
       <td>
-        <a href="${escapeHtml(productLink(product))}" target="_blank" rel="noopener">${escapeHtml(title)}</a>
+        ${link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener">${escapeHtml(title)}</a>` : escapeHtml(title)}
         <div class="muted">${escapeHtml(shop)}</div>
-        ${missingImage ? '<div class="missing-image-note">Immagine mancante: aggiungila con "Modifica"</div>' : ''}
+        ${notes.join('')}
       </td>
       <td>${escapeHtml(formatPrice(product.price, product.currency))}</td>
       <td>${status}<div class="muted">${escapeHtml(details)}</div></td>
@@ -419,7 +239,7 @@ productRows.addEventListener('click', async (event) => {
   const button = event.target.closest('button[data-action]');
   if (!button) return;
 
-  const product = products.find((p) => String(p.id) === button.dataset.id);
+  const product = data.products.find((p) => String(p.id) === button.dataset.id);
   if (!product) return;
 
   if (button.dataset.action === 'edit') {
@@ -432,12 +252,12 @@ productRows.addEventListener('click', async (event) => {
 
     const { error } = await supabase.from('products').delete().eq('id', product.id);
     if (error) alert(`Errore: ${error.message}`);
-    loadProducts();
+    reload();
   }
 });
 
 // =====================================================================
-// 4. STATO DEGLI AGGIORNAMENTI
+// 3. STATO DEGLI AGGIORNAMENTI
 //    L'aggiornatore (GitHub Actions) scrive l'esito di ogni esecuzione
 //    nella tabella "updater_runs". Qui mostriamo l'ultimo esito e lo storico.
 // =====================================================================
@@ -460,21 +280,6 @@ const RUN_STATUS = {
   avvisi: { icon: '⚠️', label: 'Completato con avvisi', css: 'status-warn' },
   errore: { icon: '❌', label: 'Errore', css: 'status-ko' },
 };
-
-async function loadUpdaterStatus() {
-  const { data, error } = await supabase
-    .from('updater_runs')
-    .select('*')
-    .order('started_at', { ascending: false })
-    .limit(10);
-
-  if (error) {
-    updaterStatus.innerHTML = `<p class="error">Impossibile leggere lo stato: ${escapeHtml(error.message)}</p>`;
-    return;
-  }
-
-  updaterStatus.innerHTML = renderUpdaterStatus(data);
-}
 
 function renderUpdaterStatus(runs) {
   if (runs.length === 0) {
@@ -518,8 +323,14 @@ function renderUpdaterStatus(runs) {
     alert = '<p class="muted">📨 Ti è stato inviato un avviso su Telegram. Riceverai un messaggio quando il problema sarà risolto.</p>';
   }
 
+  // Tabelle nuove non ancora create (SQL da eseguire in Supabase)
+  const missingTables = data.missingTables.length
+    ? `<p class="error">Mancano delle tabelle nel database (${escapeHtml(data.missingTables.join(', '))}): esegui l'SQL dell'ultimo aggiornamento in Supabase.</p>`
+    : '';
+
   return `
     ${banner}
+    ${missingTables}
     <p>${escapeHtml(last.summary)}</p>
     ${problems.length > 0 ? `<ul class="run-problems">${problems.join('')}</ul>` : ''}
     ${lastAmazon}

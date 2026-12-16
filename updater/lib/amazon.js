@@ -436,7 +436,7 @@ function textOf(html) {
 }
 
 /** Converte i codici HTML in caratteri, es. "&#34;" -> '"' e "&amp;" -> "&". */
-function decodeEntities(text) {
+export function decodeEntities(text) {
   return text
     .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
     .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)))

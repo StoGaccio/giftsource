@@ -8,19 +8,40 @@
 //   2. prodotti Amazon  -> legge prezzo e disponibilità dalla pagina Amazon
 //   3. carte Cardmarket -> immagine e prezzo dai database delle carte
 //                          (una volta al giorno)
-//   4. altri negozi     -> controlla solo che il link funzioni
-//   5. se un prodotto diventa NON disponibile -> messaggio su Telegram
-//   6. salva un resoconto dell'esecuzione, visibile nel pannello admin
-//   7. se qualcosa non funziona -> messaggio su Telegram, uno per ogni
+//   4. eBay, AliExpress -> titolo, immagine, prezzo e disponibilità
+//                          (vedi lib/shops.js)
+//   5. altri negozi (Etsy compreso) -> controlla solo che il link funzioni
+//      (le idee "solo testo", senza link, non si controllano)
+//   6. tassi di cambio  -> una volta al giorno, per i prezzi in altre valute
+//   7. se un prodotto diventa NON disponibile -> messaggio su Telegram
+//   8. salva un resoconto dell'esecuzione, visibile nel pannello admin
+//   9. se qualcosa non funziona -> messaggio su Telegram, uno per ogni
 //      tipo di problema (una volta sola, più un messaggio quando si risolve)
+//  In fondo a ogni messaggio Telegram c'è il report "cose da fare" (lib/todo.js).
 // =====================================================================
 
 import { checkConfig, config } from './lib/config.js';
-import { copyImageToStorage, deleteOldRuns, getAllProducts, getLastRun, saveRun, updateProduct } from './lib/database.js';
+import {
+  copyImageToStorage,
+  deleteOldRuns,
+  getAllProducts,
+  getLastRun,
+  getOptionalTable,
+  saveExchangeRates,
+  saveRun,
+  updateProduct,
+} from './lib/database.js';
 import { readAmazonProducts, resolveAsinFromShortLink } from './lib/amazon.js';
 import { isCardmarketUrl, parseCardmarketUrl } from './lib/cardmarket.js';
 import { CARD_DATABASES, lookupCard } from './lib/cards.js';
 import { checkLink } from './lib/link-checker.js';
+import { detectShop, readShopProduct } from './lib/shops.js';
+import { downloadRates, ratesAreOld } from './lib/exchange-rates.js';
+import { buildTodoList, findSuspiciousDuplicates } from './lib/todo.js';
+
+// I nomi dei negozi letti in automatico, per i messaggi
+// (Etsy non c'è: si gestisce a mano, per Etsy si controlla solo il link)
+const SHOP_LABELS = { ebay: 'eBay', aliexpress: 'AliExpress' };
 
 // Le carte si aggiornano al massimo una volta ogni tante ore: i database
 // delle carte aggiornano i prezzi circa una volta al giorno.
@@ -40,20 +61,38 @@ const report = {
   // (il CAP italiano non è stato impostato: vedi updater/lib/amazon.js)
   amazon: { total: 0, read: 0, blocked: 0, failed: 0, skipped: 0, unverifiable: 0 },
   cards: { total: 0, updated: 0, notFound: 0, manual: 0 },
+  // eBay, AliExpress: read = letti, unknown = non verificabili
+  shops: { total: 0, read: 0, unknown: 0 },
   links: { total: 0 },
 };
+
+// Le righe del report "cose da fare", aggiunte in fondo a ogni messaggio Telegram
+let todoList = [];
+
+// Tutti i prodotti letti all'inizio (servono anche alla fine, per i doppi sospetti)
+let allProducts = [];
 
 async function main() {
   checkConfig(); // si ferma subito se mancano i Secrets
 
   try {
     const products = await getAllProducts();
+    allProducts = products;
     console.log(`Prodotti nella lista: ${products.length}`);
 
-    const external = products.filter((p) => p.source === 'external');
+    // Il report "cose da fare" si prepara subito, così c'è già nei
+    // messaggi che partono durante l'aggiornamento
+    await prepareTodoList(products);
+
+    // Prodotti di altri negozi (le idee "solo testo" non hanno link: si saltano)
+    const external = products.filter((p) => p.source === 'external' && p.url);
+    const automaticShop = (p) => Boolean(SHOP_LABELS[detectShop(p.url)]);
+
     await updateAmazonProducts(products.filter((p) => p.source === 'amazon'));
     await updateCardmarketProducts(external.filter((p) => isCardmarketUrl(p.url)));
-    await updateExternalProducts(external.filter((p) => !isCardmarketUrl(p.url)));
+    await updateShopProducts(external.filter(automaticShop));
+    await updateExternalProducts(external.filter((p) => !isCardmarketUrl(p.url) && !automaticShop(p)));
+    await updateExchangeRates();
   } catch (error) {
     // Errore imprevisto (es. Supabase non risponde): lo registriamo
     // comunque, così arriva l'avviso su Telegram.
@@ -225,10 +264,103 @@ async function prepareImage(product, info) {
 }
 
 // ---------------------------------------------------------------------
+// eBay e AliExpress (vedi lib/shops.js)
+// ---------------------------------------------------------------------
+async function updateShopProducts(products) {
+  const linkOnly = []; // negozi senza chiavi: si controlla solo il link
+  const badKeys = new Set(); // negozi con chiavi sbagliate: l'errore si scrive una volta sola
+
+  for (const product of products) {
+    const shop = detectShop(product.url);
+    const label = SHOP_LABELS[shop];
+    if (badKeys.has(shop)) continue;
+
+    let info;
+    try {
+      info = await readShopProduct(shop, product.url);
+    } catch (error) {
+      if (error.badKeys) {
+        badKeys.add(shop);
+        logError(error.message); // chiavi sbagliate: arriva l'avviso su Telegram
+      } else {
+        // Negozio che non risponde: si riprova al prossimo giro
+        logWarning(`${label}, ${describe(product)}: ${error.message}`);
+      }
+      continue;
+    }
+
+    if (info === null) {
+      linkOnly.push(product);
+      continue;
+    }
+
+    report.shops.total++;
+    if (info.isAvailable === null) report.shops.unknown++;
+    else report.shops.read++;
+    console.log(`[${shop}] ${product.url} -> ${info.message}`);
+
+    const changes = { availability_message: info.message, last_checked_at: new Date().toISOString() };
+    if (info.isAvailable !== null) changes.is_available = info.isAvailable;
+    if (info.price != null && !Number.isNaN(info.price)) {
+      changes.price = info.price;
+      changes.currency = info.currency || 'EUR';
+    }
+    // Titolo e immagine: solo se non li hai già scritti tu nell'admin
+    if (!product.title && info.title) changes.title = info.title;
+    if (!product.image_url && info.imageUrl) changes.image_url = info.imageUrl;
+
+    await saveAndNotify(product, changes);
+    // Piccola pausa: le pagine AliExpress si leggono con calma
+    if (shop === 'aliexpress') await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+
+  await updateExternalProducts(linkOnly);
+}
+
+// ---------------------------------------------------------------------
+// Tassi di cambio (una volta al giorno)
+// ---------------------------------------------------------------------
+async function updateExchangeRates() {
+  try {
+    const saved = await getOptionalTable('exchange_rates');
+    if (saved === null) return; // tabella non ancora creata: lo dice il report "cose da fare"
+    if (!ratesAreOld(saved)) return;
+
+    const rates = await downloadRates();
+    const now = new Date().toISOString();
+    const rows = Object.entries(rates).map(([currency, perEuro]) => ({ currency, per_euro: perEuro, updated_at: now }));
+    await saveExchangeRates(rows);
+    console.log(`[cambio] tassi aggiornati: ${rows.map((row) => `${row.currency} ${row.per_euro}`).join(', ')}`);
+  } catch (error) {
+    // Non grave: il sito continua a usare i tassi di ieri
+    logWarning(`Tassi di cambio non aggiornati: ${error.message}`);
+  }
+}
+
+// ---------------------------------------------------------------------
+// Report "cose da fare"
+// ---------------------------------------------------------------------
+async function prepareTodoList(products) {
+  try {
+    const tagTranslations = await getOptionalTable('tag_translations');
+    const siteInfo = await getOptionalTable('site_info');
+    todoList = buildTodoList(products, { tagTranslations, siteInfo });
+  } catch (error) {
+    logWarning(`Report "cose da fare" non preparato: ${error.message}`);
+  }
+}
+
+/** Il report da mettere in fondo ai messaggi Telegram ('' se non c'è niente da fare). */
+function todoFooter() {
+  if (todoList.length === 0) return '';
+  return `\n\n📝 <b>Cose da fare</b>\n${todoList.map((line) => `• ${escapeTelegramHtml(line)}`).join('\n')}`;
+}
+
+// ---------------------------------------------------------------------
 // Prodotti di altri negozi
 // ---------------------------------------------------------------------
 async function updateExternalProducts(products) {
-  report.links.total = products.length;
+  report.links.total += products.length;
 
   for (const product of products) {
     const result = await checkLink(product.url);
@@ -256,7 +388,7 @@ async function saveAndNotify(product, changes) {
   if (becameUnavailable) {
     const title = changes.title || product.title || product.url;
     const sent = await notify(
-      `⚠️ <b>Giftsource: prodotto non più disponibile</b>\n\n` +
+      `⚠️ <b>Prodotto non più disponibile</b>\n\n` +
         `${escapeTelegramHtml(title)}\n` +
         `<i>${escapeTelegramHtml(changes.availability_message)}</i>\n\n` +
         `<a href="${escapeTelegramHtml(product.url)}">Apri il link</a>`,
@@ -274,6 +406,9 @@ async function saveAndNotify(product, changes) {
 async function saveProduct(product, changes) {
   try {
     await updateProduct(product.id, changes);
+    // Anche la copia in memoria si aggiorna: così i messaggi di fine giro
+    // usano già il titolo appena letto (es. avviso dei doppi sospetti)
+    Object.assign(product, changes);
   } catch (error) {
     logError(error.message);
   }
@@ -306,6 +441,7 @@ async function finishRun() {
 
   // Avvisi su Telegram: ognuno per conto suo (vedi sendAlerts qui sotto)
   const openAlerts = await sendAlerts(previous, { amazonTooLong, hoursWithoutAmazon });
+  await warnAboutSuspiciousDuplicates(previous);
 
   // Esito: 'errore' se ci sono errori, 'avvisi' se ci sono solo avvisi, altrimenti 'ok'
   let status = 'ok';
@@ -350,14 +486,14 @@ async function sendAlerts(previous, { amazonTooLong, hoursWithoutAmazon }) {
     {
       key: 'errori', // qualcosa si è rotto (es. Supabase o Telegram non rispondono)
       active: report.errors.length > 0,
-      started: `❌ <b>Giftsource: errore durante l'aggiornamento</b>\n\n${bulletList(report.errors)}${footer}`,
-      ended: '✅ <b>Giftsource: gli errori sono risolti</b>',
+      started: `❌ <b>Errore durante l'aggiornamento</b>\n\n${bulletList(report.errors)}${footer}`,
+      ended: '✅ <b>Gli errori sono risolti</b>',
     },
     {
       key: 'amazon-fermo', // nessun prodotto Amazon letto da troppe ore
       active: amazonTooLong,
-      started: `❌ <b>Giftsource: Amazon non si legge da ${Math.floor(hoursWithoutAmazon)} ore</b>\n\n${bulletList(report.warnings)}${footer}`,
-      ended: '✅ <b>Giftsource: Amazon si legge di nuovo</b>',
+      started: `❌ <b>Amazon non si legge da ${Math.floor(hoursWithoutAmazon)} ore</b>\n\n${bulletList(report.warnings)}${footer}`,
+      ended: '✅ <b>Amazon si legge di nuovo</b>',
     },
     {
       key: 'cap', // il CAP italiano non è stato impostato (vedi capFailedText)
@@ -365,8 +501,8 @@ async function sendAlerts(previous, { amazonTooLong, hoursWithoutAmazon }) {
       // Nessuna pagina Amazon letta (es. tutte bloccate): non sappiamo se il
       // CAP funziona, quindi non diciamo né "problema" né "risolto"
       unknown: report.amazon.total > 0 && report.amazon.read === 0,
-      started: `❌ <b>Giftsource: CAP italiano non impostato su Amazon</b>\n\n${escapeTelegramHtml(capFailedText())}${footer}`,
-      ended: '✅ <b>Giftsource: il CAP italiano funziona di nuovo</b>',
+      started: `❌ <b>CAP italiano non impostato su Amazon</b>\n\n${escapeTelegramHtml(capFailedText())}${footer}`,
+      ended: '✅ <b>Il CAP italiano funziona di nuovo</b>',
     },
   ];
 
@@ -393,10 +529,32 @@ async function sendAlerts(previous, { amazonTooLong, hoursWithoutAmazon }) {
   const previousErrors = previous?.errors ?? [];
   const newErrors = report.errors.filter((error) => !previousErrors.includes(error));
   if (wasOpen.includes('errori') && newErrors.length > 0) {
-    await notify(`❌ <b>Giftsource: nuovi errori</b>\n\n${bulletList(newErrors)}`);
+    await notify(`❌ <b>Nuovi errori</b>\n\n${bulletList(newErrors)}`);
   }
 
   return stillOpen;
+}
+
+/**
+ * Prodotti doppi con tag diversi: forse è stato incollato il link sbagliato.
+ * Si segnalano solo i doppi nati dopo l'aggiornamento precedente (vedi
+ * findSuspiciousDuplicates in lib/todo.js), quindi ogni caso una volta sola.
+ */
+async function warnAboutSuspiciousDuplicates(previous) {
+  // Senza un aggiornamento precedente non sappiamo cosa è nuovo: non si segnala niente
+  if (!previous?.started_at) return;
+
+  const hashtags = (tags) => tags.map((tag) => `#${tag.replace(/(^|\s)(\p{L})/gu, (m) => m.toUpperCase())}`).join(' ');
+
+  for (const group of findSuspiciousDuplicates(allProducts, new Date(previous.started_at))) {
+    const name = group.find((product) => product.title)?.title || group[0].url;
+    await notify(
+      `⚠️ <b>Possibile link sbagliato</b>\n\n` +
+        `«${escapeTelegramHtml(name)}» è nella lista ${group.length} volte, ma con tag diversi:\n` +
+        group.map((product) => `• ${escapeTelegramHtml(hashtags(product.tags ?? []) || 'nessun tag')}`).join('\n') +
+        `\n\nForse uno dei link è sbagliato: controllalo nel pannello admin.`,
+    );
+  }
 }
 
 /** Un elenco puntato per Telegram, al massimo 5 righe. */
@@ -428,6 +586,11 @@ function summaryText() {
     parts.push(`Carte Cardmarket: aggiornate ${c.updated} su ${c.total}` + (details.length > 0 ? ` (${details.join(', ')})` : ''));
   }
 
+  const s = report.shops;
+  if (s.total > 0) {
+    parts.push(`eBay/AliExpress: letti ${s.read} su ${s.total}` + (s.unknown > 0 ? ` (non verificabili: ${s.unknown})` : ''));
+  }
+
   if (report.links.total > 0) parts.push(`Altri negozi: link controllati ${report.links.total}`);
 
   return parts.join(' · ') || 'Nessun prodotto nella lista';
@@ -437,10 +600,13 @@ function summaryText() {
 // Piccole funzioni di aiuto
 // ---------------------------------------------------------------------
 
-/** Invia un messaggio Telegram. Restituisce true se è partito, false se no. */
+/**
+ * Invia un messaggio Telegram, con in fondo il report "cose da fare".
+ * Restituisce true se è partito, false se no.
+ */
 async function notify(text) {
   try {
-    await sendTelegramMessage(text);
+    await sendTelegramMessage(text + todoFooter());
     console.log('[telegram] messaggio inviato');
     return true;
   } catch (error) {

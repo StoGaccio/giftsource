@@ -15,6 +15,21 @@ export const config = {
     chatId: process.env.TELEGRAM_CHAT_ID,
   },
 
+  // Il nome dell'app scritto in cima a ogni messaggio Telegram: serve a
+  // capire da dove arriva la notifica se lo stesso bot avvisa per più app.
+  appName: process.env.APP_NAME || '🎁 Giftsource',
+
+  // eBay blocca la lettura delle pagine: i dati si chiedono alla sua API
+  // ufficiale, con le chiavi che ricevi registrandoti come sviluppatore
+  // (developer.ebay.com) e che metti nei Secrets di GitHub.
+  // Senza chiavi si controlla solo il link.
+  ebay: {
+    clientId: process.env.EBAY_CLIENT_ID,
+    clientSecret: process.env.EBAY_CLIENT_SECRET,
+    // Il "sito" eBay da cui prendere prezzi e disponibilità (EBAY_IT = ebay.it)
+    marketplace: process.env.EBAY_MARKETPLACE || 'EBAY_IT',
+  },
+
   amazon: {
     // Il sito Amazon da cui leggere i prodotti
     domain: process.env.AMAZON_DOMAIN || 'www.amazon.it',

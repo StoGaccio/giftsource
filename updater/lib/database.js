@@ -6,6 +6,8 @@
 //  Tabelle usate (vedi supabase/schema.sql):
 //   - products      -> i prodotti della lista
 //   - updater_runs  -> lo storico degli aggiornamenti (per il pannello admin)
+//   - tag_translations, site_info -> letti per il report "cose da fare"
+//   - exchange_rates -> i tassi di cambio, aggiornati una volta al giorno
 // =====================================================================
 
 import { config } from './config.js';
@@ -41,6 +43,39 @@ export async function updateProduct(id, changes) {
     `products?id=eq.${id}`,
     { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(changes) },
     `l'aggiornamento del prodotto ${id}`,
+  );
+}
+
+// ---------------------------------------------------------------------
+// Tabelle aggiunte dopo (traduzioni, "Buono a sapersi", tassi di cambio)
+// ---------------------------------------------------------------------
+
+/**
+ * Legge tutte le righe di una tabella. Restituisce null se la tabella non
+ * esiste ancora (cioè se non hai eseguito in Supabase l'SQL che la crea).
+ */
+export async function getOptionalTable(table) {
+  try {
+    const response = await request(`${table}?select=*`, {}, `la lettura di ${table}`);
+    return await response.json();
+  } catch (error) {
+    // PGRST205 = "tabella non trovata"
+    if (error.message.includes('PGRST205') || error.message.includes('(404)')) return null;
+    throw error;
+  }
+}
+
+/** Salva i tassi di cambio: rows = [{ currency: 'USD', per_euro: 1.08, updated_at }, ...]. */
+export async function saveExchangeRates(rows) {
+  await request(
+    'exchange_rates',
+    {
+      method: 'POST',
+      // merge-duplicates = se la valuta c'è già, aggiorna la riga invece di dare errore
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(rows),
+    },
+    'il salvataggio dei tassi di cambio',
   );
 }
 

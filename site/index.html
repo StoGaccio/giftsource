@@ -3,38 +3,65 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Giftsource</title>
-  <!-- "?v=3" è il numero di versione della grafica: aumentalo (v=4, v=5…) ogni volta
+  <!-- data-i18n="..." = testo traducibile: la traduzione inglese è in js/i18n.js -->
+  <title data-i18n="pageTitle">Giftsource</title>
+  <!-- "?v=4" è il numero di versione della grafica: aumentalo (v=5, v=6…) ogni volta
        che modifichi style.css, così i browser scaricano subito la versione nuova
        invece di usare quella vecchia che hanno in memoria. -->
-  <link rel="stylesheet" href="css/style.css?v=3">
+  <link rel="stylesheet" href="css/style.css?v=4">
   <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/StoGaccio/StoGaccio/refs/heads/main/bozzettino.png">
 </head>
 <body>
   <header class="page-header">
+    <!-- Scelta della lingua, in alto a sinistra (la gestisce js/i18n.js) -->
+    <div class="lang-switch" role="group" aria-label="Lingua / Language">
+      <button type="button" data-lang="it">IT</button>
+      <button type="button" data-lang="en">EN</button>
+    </div>
+
     <!-- Pulsante per il pannello admin, in alto a destra (la posizione la decide style.css).
          È visibile a tutti, ma non è un problema: per entrare servono email e password,
          e le modifiche sono comunque bloccate dal database per chi non è l'admin
          (vedi supabase/schema.sql). -->
-    <a class="button button-secondary button-small admin-link" href="admin.html">Area admin</a>
+    <a class="button button-secondary button-small admin-link" href="admin.html" data-i18n="adminLink">Area admin</a>
 
     <h1>Giftsource</h1>
-    <p class="subtitle">Queste sono le mie idee regalo, qualunque cosa va bene</p>
+    <p class="subtitle" data-i18n="subtitle">Queste sono le mie idee regalo, qualunque cosa va bene</p>
   </header>
 
   <main class="container">
-    <!-- Barra dei filtri: i pulsanti dei tag vengono creati da wishlist.js -->
+    <!-- Info generali (taglie, colori…): si compilano dal pannello admin.
+         Resta nascosta finché non ce n'è almeno una. -->
+    <details id="info-section" class="info-box" open hidden>
+      <summary data-i18n="infoTitle">Buono a sapersi</summary>
+      <p class="info-intro" data-i18n="infoIntro">Qualche informazione che può aiutarti a scegliere un regalo.</p>
+      <dl id="info-list" class="info-list"></dl>
+    </details>
+
+    <!-- Barra degli strumenti: ricerca, ordinamento, regalo a caso -->
     <section class="toolbar">
-      <div id="tag-filters" class="tag-filters" aria-label="Filtra per tag"></div>
-      <label class="sort">
-        Ordina:
-        <select id="sort-select">
-          <option value="recent">Più recenti</option>
-          <option value="price-asc">Prezzo crescente</option>
-          <option value="price-desc">Prezzo decrescente</option>
-        </select>
+      <label class="search">
+        <span class="visually-hidden" data-i18n="searchLabel">Cerca</span>
+        <input type="search" id="search-input" placeholder="Cerca per nome o tag…" data-i18n-placeholder="searchPlaceholder">
       </label>
+      <div class="toolbar-right">
+        <label class="sort">
+          <span data-i18n="sortLabel">Ordina:</span>
+          <select id="sort-select">
+            <option value="recent" data-i18n="sortRecent">Più recenti</option>
+            <option value="price-asc" data-i18n="sortPriceAsc">Prezzo crescente</option>
+            <option value="price-desc" data-i18n="sortPriceDesc">Prezzo decrescente</option>
+          </select>
+        </label>
+        <button type="button" id="random-button" class="button button-secondary"
+                title="Estrai un regalo a caso tra quelli mostrati" data-i18n-title="randomTitle">
+          🎲 <span data-i18n="randomButton">Sorprendimi</span>
+        </button>
+      </div>
     </section>
+
+    <!-- I pulsanti dei tag vengono creati da wishlist.js -->
+    <div id="tag-filters" class="tag-filters" aria-label="Filtra per tag"></div>
 
     <!-- Qui wishlist.js inserisce le schede dei prodotti -->
     <p id="status-message" class="status-message">Caricamento…</p>
@@ -42,12 +69,16 @@
   </main>
 
   <footer class="page-footer">
-    <p>
+    <p data-i18n="footerPrices">
       I prezzi Amazon vengono aggiornati automaticamente più volte al giorno e possono
       variare: il prezzo valido è quello mostrato su Amazon al momento dell'acquisto.
     </p>
+    <!-- Visibile solo se nella lista c'è almeno un prezzo in un'altra valuta -->
+    <p id="currency-note" data-i18n="footerOtherCurrencies" hidden>
+      I prezzi in altre valute sono convertiti in euro con i tassi della Banca Centrale Europea, quindi sono indicativi.
+    </p>
     <!-- Visibile solo se in js/config.js è impostato il tag affiliato -->
-    <p id="affiliate-note" hidden>In qualità di Affiliato Amazon ricevo un guadagno dagli acquisti idonei.</p>
+    <p id="affiliate-note" data-i18n="affiliateNote" hidden>In qualità di Affiliato Amazon ricevo un guadagno dagli acquisti idonei.</p>
   </footer>
 
   <!-- type="module" permette di usare "import" tra i file JavaScript -->

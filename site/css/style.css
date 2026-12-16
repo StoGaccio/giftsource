@@ -64,6 +64,58 @@ a { color: var(--color-accent); }
   right: 1rem;
 }
 
+/* Scelta della lingua IT / EN: in alto a sinistra nell'intestazione */
+.lang-switch {
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  display: flex;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.lang-switch button {
+  border: none;
+  background: var(--color-surface);
+  color: var(--color-muted);
+  font: inherit;
+  font-size: .85rem;
+  font-weight: 600;
+  padding: .3rem .6rem;
+  cursor: pointer;
+}
+.lang-switch button.active { background: var(--color-accent); color: var(--color-accent-text); }
+
+/* Testo letto dagli screen reader ma non visibile */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- Info generali ("Buono a sapersi") ---------- */
+
+.info-box {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.5rem;
+}
+.info-box summary { font-weight: 700; font-size: 1.1rem; cursor: pointer; }
+.info-intro { margin: .25rem 0 .75rem; color: var(--color-muted); font-size: .9rem; }
+.info-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: .75rem 1.5rem;
+  margin: 0;
+}
+.info-item dt { font-size: .8rem; color: var(--color-muted); text-transform: uppercase; letter-spacing: .04em; }
+.info-item dd { margin: 0; font-weight: 600; white-space: pre-line; } /* pre-line: mantiene gli "a capo" */
+
 /* ---------- Filtri ---------- */
 
 .toolbar {
@@ -72,9 +124,19 @@ a { color: var(--color-accent); }
   justify-content: space-between;
   align-items: center;
   gap: 1rem;
-  margin-bottom: 1.5rem;
+  margin-bottom: 1rem;
 }
-.tag-filters { display: flex; flex-wrap: wrap; gap: .5rem; }
+.toolbar-right { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.search { flex: 1; min-width: 220px; max-width: 420px; }
+.search input {
+  width: 100%;
+  font: inherit;
+  padding: .5rem .8rem;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+}
+.tag-filters { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1.5rem; }
 
 .tag-button {
   border: 1px solid var(--color-border);
@@ -113,6 +175,20 @@ a { color: var(--color-accent); }
 }
 .card-unavailable { opacity: .55; }
 
+/* Le schede con un link si aprono cliccando in qualunque punto */
+.card-clickable { cursor: pointer; transition: box-shadow .15s, transform .15s; }
+.card-clickable:hover { box-shadow: 0 4px 14px rgba(0, 0, 0, .08); transform: translateY(-2px); }
+
+/* Scheda estratta con "Sorprendimi": bordo colorato che pulsa */
+.card-highlight {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+  animation: highlight-pulse 1s ease-in-out 3;
+}
+@keyframes highlight-pulse {
+  50% { outline-offset: 6px; }
+}
+
 .card-image {
   aspect-ratio: 1 / 1;
   background: #fff;
@@ -121,8 +197,10 @@ a { color: var(--color-accent); }
   justify-content: center;
   padding: 1rem;
   border-bottom: 1px solid var(--color-border);
+  overflow: hidden; /* le immagini molto alte non allungano la scheda */
 }
-.card-image img { max-width: 100%; max-height: 100%; object-fit: contain; }
+/* L'immagine riempie il riquadro quadrato senza deformarsi ("contain") */
+.card-image img { width: 100%; height: 100%; object-fit: contain; }
 .no-image { font-size: 3rem; }
 
 .card-body {
@@ -172,7 +250,7 @@ a { color: var(--color-accent); }
   gap: .5rem;
   padding-top: .5rem;
 }
-.card-actions { display: flex; gap: .4rem; }
+.card-actions { display: flex; gap: .4rem; align-items: center; }
 .price { font-size: 1.25rem; font-weight: 700; }
 .price-note { font-size: .7rem; color: var(--color-muted); }
 
@@ -202,6 +280,14 @@ a { color: var(--color-accent); }
 .button-secondary { background: var(--color-border); color: var(--color-text); }
 .button-danger { background: var(--color-ko); }
 .button-small { padding: .3rem .6rem; font-size: .85rem; }
+/* Pulsante con solo un'icona (es. "Copia link") */
+.button-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: .35rem;
+  line-height: 0;
+}
 
 /* =====================================================================
    PANNELLO ADMIN
@@ -242,18 +328,91 @@ a { color: var(--color-accent); }
 .optional { font-weight: 400; color: var(--color-muted); font-size: .85rem; }
 .hint { margin: -.5rem 0 0; color: var(--color-muted); font-size: .9rem; }
 
-.source-choice { border: none; padding: 0; margin: 0; display: flex; gap: 1.5rem; }
+.source-choice { border: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
 .source-choice legend { font-weight: 600; margin-bottom: .3rem; }
 .source-choice label { flex-direction: row; align-items: center; font-weight: 400; }
 
-/* Campi che cambiano in base al negozio scelto.
-   admin.js aggiunge al modulo la classe "is-amazon" quando è scelto Amazon
-   e "is-cardmarket" quando è scelto Cardmarket. */
-.external-only { display: flex; flex-direction: column; gap: 1rem; }
-.amazon-only { display: none; }
-.is-amazon .external-only { display: none; }
-.is-amazon .amazon-only { display: inline; }
-.is-cardmarket .shop-name-field { display: none; } /* il negozio è già "Cardmarket" */
+/* Gruppi di campi (nascosti o mostrati da admin-form.js) */
+.form-section { display: flex; flex-direction: column; gap: 1rem; }
+.form select {
+  font: inherit;
+  padding: .55rem .5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+/* Caselle da spuntare con il testo accanto */
+.form label.checkbox,
+label.checkbox { flex-direction: row; align-items: center; gap: .5rem; font-weight: 400; }
+
+/* Prezzo e valuta sulla stessa riga */
+.price-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 1rem; }
+.price-row label { flex: 1; min-width: 150px; }
+
+/* Avviso giallo (es. prodotto già nella lista) */
+.warning {
+  margin: -.5rem 0 0;
+  background: #fdf3dc;
+  color: #8a5a00;
+  border-radius: 8px;
+  padding: .5rem .75rem;
+  font-size: .9rem;
+}
+
+/* Anteprima dell'immagine nel modulo */
+.image-preview {
+  margin-top: -.5rem;
+  width: 140px;
+  height: 140px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: #fff;
+  padding: .4rem;
+}
+.image-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+/* Modulo per più carte Cardmarket, sotto il modulo principale */
+.bulk-form { margin-top: 1rem; }
+
+/* ---------- Campo tag con menù a tendina (tag-input.js) ---------- */
+
+.tag-input { position: relative; display: flex; flex-direction: column; }
+.tag-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  margin: .2rem 0 0;
+  padding: .25rem 0;
+  list-style: none;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .1);
+  font-weight: 400;
+}
+.tag-menu li { padding: .35rem .75rem; cursor: pointer; }
+.tag-menu li:hover,
+.tag-menu li.active { background: var(--color-bg); }
+.tag-advice { font-weight: 400; font-size: .85rem; color: #8a5a00; }
+.tag-advice:empty { display: none; }
+.link-button {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--color-accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
 
 .form-actions { display: flex; gap: .75rem; }
 .form-message { margin: 0; color: var(--color-ok); }
@@ -310,3 +469,115 @@ a { color: var(--color-accent); }
 .run-problems { margin: 0 0 .75rem; padding-left: 1.25rem; font-size: .9rem; }
 .run-history summary { cursor: pointer; color: var(--color-muted); margin-top: .5rem; }
 .run-history table { margin-top: .5rem; }
+
+.panel h3 { margin: 1.25rem 0 .5rem; font-size: 1rem; }
+
+/* Countdown dei prossimi controlli */
+.countdown-time { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Ricerca nell'elenco dei prodotti */
+.admin-search {
+  width: 100%;
+  max-width: 420px;
+  font: inherit;
+  padding: .5rem .8rem;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  margin-bottom: 1rem;
+}
+
+/* ---------- Statistiche ---------- */
+
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: .75rem;
+}
+.stat-tile {
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  padding: .75rem 1rem;
+}
+.stat-label { font-size: .8rem; color: var(--color-muted); }
+.stat-value { font-size: 1.6rem; font-weight: 700; line-height: 1.2; }
+.stat-extremes { display: flex; flex-wrap: wrap; gap: .5rem 2rem; font-size: .9rem; margin: 1rem 0 0; }
+
+.stat-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 0 2rem;
+}
+/* Elenco con barre: nome | barra | numero */
+.bar-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 40%) 1fr 2.5rem;
+  align-items: center;
+  gap: .5rem;
+  min-height: 26px; /* righe abbastanza alte da passarci sopra col mouse */
+  font-size: .85rem;
+}
+.bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { height: 8px; }
+.bar-fill {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  background: var(--color-accent);
+  border-radius: 0 4px 4px 0; /* estremità arrotondata, base dritta */
+}
+.bar-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--color-text); }
+
+/* ---------- Buono a sapersi (admin) ---------- */
+
+.info-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: .5rem;
+  align-items: center;
+  padding: .4rem 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.info-row input,
+.translation-row input {
+  font: inherit;
+  padding: .4rem .6rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  min-width: 0;
+}
+.info-row-actions { display: flex; gap: .3rem; flex-wrap: wrap; }
+.info-row-actions button:disabled { opacity: .4; cursor: default; }
+.info-add { flex-direction: row; flex-wrap: wrap; align-items: flex-end; margin-top: 1rem; }
+.info-add label { flex: 1; min-width: 180px; }
+
+/* ---------- Da tradurre ---------- */
+
+.count-badge {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0 .45em;
+  border-radius: 999px;
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+  font-size: .8rem;
+  text-align: center;
+  vertical-align: middle;
+}
+.translation-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: .5rem;
+  align-items: center;
+  padding: .4rem 0;
+  border-bottom: 1px solid var(--color-border);
+  font-size: .9rem;
+}
+
+/* Su schermi stretti le righe vanno una sotto l'altra */
+@media (max-width: 640px) {
+  .info-row,
+  .translation-row { grid-template-columns: 1fr; }
+  .lang-switch { top: .6rem; left: .6rem; }
+  .admin-link { top: .6rem; right: .6rem; }
+  .page-header { padding-top: 3.5rem; }
+}

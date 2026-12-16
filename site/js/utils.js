@@ -5,16 +5,65 @@
 
 import { CONFIG } from './config.js';
 
-/** Formatta un prezzo in stile italiano, es. 19.9 -> "19,90 €". */
-export function formatPrice(price, currency = 'EUR') {
+/**
+ * Formatta un prezzo, es. 19.9 -> "19,90 €".
+ * `locale` è la lingua: 'it-IT' (predefinita) oppure 'en-GB' per l'inglese.
+ */
+export function formatPrice(price, currency = 'EUR', locale = 'it-IT') {
   if (price === null || price === undefined) return '';
-  return new Intl.NumberFormat('it-IT', { style: 'currency', currency }).format(price);
+  return new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'EUR' }).format(price);
 }
 
 /** Formatta una data, es. "10/12/26, 14:00". */
-export function formatDate(isoString) {
+export function formatDate(isoString, locale = 'it-IT') {
   if (!isoString) return '';
-  return new Date(isoString).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
+  return new Date(isoString).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' });
+}
+
+// ---------------------------------------------------------------------
+// Valute
+// ---------------------------------------------------------------------
+
+/**
+ * Le valute che si possono scegliere per i prezzi (solo le principali).
+ * Per aggiungerne una: scrivi qui il suo codice di 3 lettere e il nome,
+ * e aggiungi lo stesso codice in updater/lib/exchange-rates.js.
+ */
+export const CURRENCIES = {
+  EUR: 'Euro (€)',
+  USD: 'Dollaro USA ($)',
+  GBP: 'Sterlina (£)',
+  CHF: 'Franco svizzero (CHF)',
+  JPY: 'Yen giapponese (¥)',
+  CNY: 'Yuan cinese (CN¥)',
+};
+
+/**
+ * Converte un prezzo in euro con i tassi di cambio (tabella exchange_rates).
+ * `rates` è un oggetto come { USD: 1.05, GBP: 0.83 } (quanti ne vale 1 €).
+ * Restituisce null se manca il prezzo o il tasso.
+ */
+export function toEuro(price, currency, rates) {
+  if (price === null || price === undefined) return null;
+  if (!currency || currency === 'EUR') return Number(price);
+  const perEuro = rates?.[currency];
+  return perEuro ? Number(price) / perEuro : null;
+}
+
+// ---------------------------------------------------------------------
+// Link
+// ---------------------------------------------------------------------
+
+/**
+ * Aggiunge "https://" ai link scritti senza, es. "www.ikea.it/x" -> "https://www.ikea.it/x".
+ * I link che hanno già http:// o https:// restano come sono.
+ */
+export function normalizeUrl(text) {
+  const url = String(text ?? '').trim();
+  if (url === '') return '';
+  if (/^https?:\/\//i.test(url)) return url;
+  // "//www.sito.it" (senza protocollo ma con le barre) -> "https://www.sito.it"
+  return `https://${url.replace(/^\/+/, '')}`;
 }
 
 /**
@@ -32,6 +81,7 @@ export function escapeHtml(text) {
 
 /** Restituisce l'URL solo se è un normale link http/https, altrimenti stringa vuota. */
 export function safeUrl(url) {
+  if (!url) return '';
   try {
     const parsed = new URL(url);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : '';
@@ -148,6 +198,112 @@ function splitCardSlug(slug) {
   return { name: nameTokens.join(' '), code };
 }
 
+// ---------------------------------------------------------------------
+// Negozi riconosciuti dal link
+// (la stessa lista c'è in updater/lib/shops.js)
+// ---------------------------------------------------------------------
+
+/**
+ * I negozi "predefiniti": riconosciuti dal link, con il nome del negozio
+ * automatico e (dove possibile) i dati letti dall'aggiornatore.
+ *   auto: cosa arriva da solo con l'aggiornamento automatico
+ */
+export const SHOPS = {
+  amazon: { label: 'Amazon', example: 'https://www.amazon.it/dp/...', auto: 'titolo, prezzo, immagine e disponibilità' },
+  ebay: { label: 'eBay', example: 'https://www.ebay.it/itm/...', auto: 'titolo, prezzo, immagine e disponibilità (con le chiavi API di eBay)' },
+  // Etsy blocca l'aggiornatore e per la sua API serve un negozio Etsy: i dati si inseriscono a mano
+  etsy: { label: 'Etsy', example: 'https://www.etsy.com/it/listing/...', auto: '' },
+  aliexpress: { label: 'AliExpress', example: 'https://it.aliexpress.com/item/....html', auto: 'titolo e immagine (il prezzo inseriscilo tu)' },
+  cardmarket: { label: 'Cardmarket', example: 'https://www.cardmarket.com/it/Pokemon/Products/Singles/...', auto: '' },
+};
+
+/** Il negozio predefinito di un link ('amazon', 'ebay', 'etsy', 'aliexpress', 'cardmarket') o null. */
+export function detectShop(url) {
+  if (isAmazonUrl(url)) return 'amazon';
+  if (isCardmarketUrl(url)) return 'cardmarket';
+  let host;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (/(^|\.)ebay\.[a-z.]+$/.test(host)) return 'ebay';
+  if (/(^|\.)etsy\.com$/.test(host)) return 'etsy';
+  if (/(^|\.)aliexpress\.[a-z.]+$/.test(host)) return 'aliexpress';
+  return null;
+}
+
+/** Il nome del negozio da mostrare per un prodotto. */
+export function shopName(product) {
+  if (product.source === 'amazon') return 'Amazon';
+  return product.shop_name || '';
+}
+
+/** true se il prodotto è un'idea "solo testo", senza link. */
+export function isTextOnly(product) {
+  return product.source === 'external' && !product.url;
+}
+
+/**
+ * true se il prodotto non ha l'immagine e non la riceverà da solo,
+ * quindi va aggiunta a mano. Amazon, eBay, AliExpress e le carte dei
+ * giochi supportati la ricevono dall'aggiornatore: per loro lo diciamo
+ * solo dopo il primo aggiornamento (last_checked_at), se l'immagine non
+ * è arrivata. Etsy si gestisce a mano. Le idee "solo testo" non ne hanno bisogno.
+ * (La stessa regola è in updater/lib/todo.js, per il report su Telegram.)
+ */
+export function imageIsMissing(product) {
+  if (product.image_url || isTextOnly(product)) return false;
+
+  const card = isCardmarketProduct(product) ? parseCardmarketUrl(product.url) : null;
+  const automaticShop = ['eBay', 'AliExpress'].includes(product.shop_name);
+  const arrivesByItself = product.source === 'amazon' || automaticShop || Boolean(card?.isSingle && CARD_GAMES[card.game]);
+
+  return !arrivesByItself || Boolean(product.last_checked_at);
+}
+
+/**
+ * Una "impronta" del prodotto per riconoscere i doppioni: due prodotti con
+ * la stessa impronta sono lo stesso prodotto, anche se i link sono scritti
+ * in modo diverso (con o senza www, con parametri di tracciamento…).
+ *   Amazon -> l'ASIN; eBay, Etsy, AliExpress -> il numero dell'oggetto;
+ *   altri negozi -> sito + percorso; solo testo -> il titolo.
+ */
+export function productFingerprint(product) {
+  if (product.source === 'amazon') {
+    const asin = product.asin || extractAsin(product.url ?? '');
+    if (asin) return `amazon:${asin}`;
+  }
+  if (!product.url) return product.title ? `testo:${normalizeText(product.title)}` : null;
+
+  const url = String(product.url);
+  const ebay = url.match(/ebay\.[a-z.]+\/itm\/(?:[^/?#]+\/)?(\d{9,})/i);
+  if (ebay) return `ebay:${ebay[1]}`;
+  const etsy = url.match(/etsy\.com\/(?:[a-z-]+\/)?listing\/(\d+)/i);
+  if (etsy) return `etsy:${etsy[1]}`;
+  const ali = url.match(/aliexpress\.[a-z.]+\/item\/(\d+)/i);
+  if (ali) return `aliexpress:${ali[1]}`;
+
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const path = decodeURIComponent(parsed.pathname).replace(/\/+$/, '').toLowerCase();
+    return `link:${host}${path}`;
+  } catch {
+    return `link:${url.toLowerCase()}`;
+  }
+}
+
+/** Testo semplificato per confronti e ricerche: minuscolo, senza accenti e spazi doppi. */
+export function normalizeText(text) {
+  return String(text ?? '')
+    .toLowerCase()
+    .normalize('NFD') // separa le lettere dagli accenti...
+    .replace(/[̀-ͯ]/g, '') // ...e toglie gli accenti
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /**
  * Il link da mostrare ai visitatori.
  * Per Amazon costruisce un link pulito (aggiungendo il tag affiliato, se c'è).
@@ -160,11 +316,64 @@ export function productLink(product) {
   return safeUrl(product.url);
 }
 
+// ---------------------------------------------------------------------
+// Tag
+// ---------------------------------------------------------------------
+
+/**
+ * Un tag "pulito": minuscolo e senza spazi doppi, es. "  Giochi  DA tavolo" -> "giochi da tavolo".
+ * Così "Libri" e "libri" sono sempre lo stesso tag.
+ */
+export function normalizeTag(tag) {
+  return String(tag ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
 /** Trasforma "Libri, casa,  LIBRI" in ["libri", "casa"]. */
 export function parseTags(text) {
-  const tags = String(text)
-    .split(',')
-    .map((tag) => tag.trim().toLowerCase())
-    .filter((tag) => tag !== '');
+  const tags = String(text).split(',').map(normalizeTag).filter((tag) => tag !== '');
   return [...new Set(tags)]; // Set elimina i doppioni
+}
+
+/**
+ * true se due prodotti doppi hanno tag diversi (e tutti e due ne hanno):
+ * di solito vuol dire che è stato incollato il link sbagliato.
+ * (La stessa regola è in updater/lib/todo.js, per l'avviso su Telegram.)
+ */
+export function tagsDiffer(tagsA, tagsB) {
+  const a = [...new Set(tagsA ?? [])].sort().join('|');
+  const b = [...new Set(tagsB ?? [])].sort().join('|');
+  return a !== '' && b !== '' && a !== b;
+}
+
+/** Prima lettera maiuscola di ogni parola, es. "giochi da tavolo" -> "Giochi Da Tavolo". */
+export function titleCase(text) {
+  return String(text ?? '').replace(/(^|[\s\-/(])(\p{L})/gu, (_, before, letter) => before + letter.toUpperCase());
+}
+
+/**
+ * Quante modifiche servono per passare da una parola all'altra: lettere
+ * aggiunte, tolte, cambiate o scambiate di posto (es. "libir" -> "libri" = 1,
+ * "cucinna" -> "cucina" = 1). Serve a suggerire il tag giusto quando ne
+ * scrivi uno sbagliato.
+ * d[i][j] = modifiche per trasformare le prime i lettere di a nelle prime j di b.
+ */
+export function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(
+        d[i - 1][j] + 1, // lettera tolta
+        d[i][j - 1] + 1, // lettera aggiunta
+        d[i - 1][j - 1] + cost, // lettera cambiata (o uguale)
+      );
+      // Due lettere vicine scambiate di posto ("ir" invece di "ri")
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return d[a.length][b.length];
 }
