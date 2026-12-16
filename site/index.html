@@ -8,7 +8,7 @@
   <!-- "?v=4" è il numero di versione della grafica: aumentalo (v=5, v=6…) ogni volta
        che modifichi style.css, così i browser scaricano subito la versione nuova
        invece di usare quella vecchia che hanno in memoria. -->
-  <link rel="stylesheet" href="css/style.css?v=5">
+  <link rel="stylesheet" href="css/style.css?v=6">
   <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/StoGaccio/StoGaccio/refs/heads/main/bozzettino.png">
 </head>
 <body>
@@ -66,6 +66,18 @@
     <!-- Qui wishlist.js inserisce le schede dei prodotti -->
     <p id="status-message" class="status-message">Caricamento…</p>
     <section id="product-grid" class="product-grid"></section>
+
+    <!-- Barra che compare dopo "Sorprendimi", fissa in fondo allo schermo:
+         per estrarre di nuovo senza tornare in cima alla pagina -->
+    <div id="random-bar" class="random-bar" hidden>
+      <button type="button" id="random-again" class="button">
+        🎲 <span data-i18n="pickAgain">Estrai di nuovo</span>
+      </button>
+      <button type="button" id="random-close" class="button button-secondary">
+        <span aria-hidden="true">✕</span>
+        <span class="visually-hidden" data-i18n="closeRandom">Chiudi</span>
+      </button>
+    </div>
   </main>
 
   <footer class="page-footer">

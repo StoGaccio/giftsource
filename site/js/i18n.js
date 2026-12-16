@@ -57,6 +57,8 @@ const TEXTS = {
     sortPriceDesc: 'Price: high to low',
     randomButton: 'Surprise me',
     randomTitle: 'Pick a random gift from the ones shown',
+    pickAgain: 'Pick again',
+    closeRandom: 'Close',
     footerPrices:
       'Amazon prices are updated automatically several times a day and may change: the valid price is the one shown on Amazon at the time of purchase.',
     footerOtherCurrencies: 'Prices in other currencies are converted to euros using the European Central Bank exchange rates, so they are approximate.',

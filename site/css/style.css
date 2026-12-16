@@ -189,6 +189,24 @@ a { color: var(--color-accent); }
   50% { outline-offset: 6px; }
 }
 
+/* Barra di "Sorprendimi", fissa in fondo allo schermo */
+.random-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  z-index: 10;
+  display: flex;
+  gap: .5rem;
+  padding: .4rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .15);
+}
+.random-bar[hidden] { display: none; } /* altrimenti display: flex la terrebbe visibile */
+.random-bar .button { border-radius: 999px; }
+
 .card-image {
   aspect-ratio: 1 / 1;
   background: #fff;

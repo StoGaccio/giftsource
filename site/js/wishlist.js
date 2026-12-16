@@ -33,6 +33,7 @@ const tagFilters = document.getElementById('tag-filters');
 const sortSelect = document.getElementById('sort-select');
 const searchInput = document.getElementById('search-input');
 const randomButton = document.getElementById('random-button');
+const randomBar = document.getElementById('random-bar');
 const statusMessage = document.getElementById('status-message');
 const infoSection = document.getElementById('info-section');
 const infoList = document.getElementById('info-list');
@@ -46,6 +47,7 @@ let activeTag = null; // null = mostra tutti
 let sortMode = 'recent';
 let searchText = '';
 let visibleProducts = []; // i prodotti mostrati ora (servono per "Sorprendimi")
+let lastPickedId = null; // l'ultimo prodotto estratto (per non riproporlo subito)
 
 // ---------------------------------------------------------------------
 // Avvio
@@ -71,6 +73,8 @@ searchInput.addEventListener('input', () => {
 });
 
 randomButton.addEventListener('click', pickRandomProduct);
+document.getElementById('random-again').addEventListener('click', pickRandomProduct);
+document.getElementById('random-close').addEventListener('click', closeRandom);
 
 // Pulsanti IT / EN
 for (const button of document.querySelectorAll('[data-lang]')) {
@@ -221,6 +225,7 @@ function renderProducts() {
   let products = allProducts.filter((p) => (activeTag ? p.tags.includes(activeTag) : true) && matchesSearch(p));
   products = sortProducts(products);
   visibleProducts = products;
+  closeRandom(); // le schede vengono ridisegnate: l'estrazione precedente non vale più
 
   let message = '';
   if (products.length === 0) message = searchText ? t('noResults', { query: searchInput.value.trim() }) : t('noProducts');
@@ -254,21 +259,34 @@ function sortProducts(products) {
 // ---------------------------------------------------------------------
 function pickRandomProduct() {
   // Solo tra quelli acquistabili (i "non disponibili" non avrebbe senso proporli)
-  const candidates = visibleProducts.filter((p) => p.is_available !== false);
+  let candidates = visibleProducts.filter((p) => p.is_available !== false);
   if (candidates.length === 0) {
     statusMessage.textContent = t('noRandom');
     return;
   }
+  // Se ce n'è più di uno, mai lo stesso di prima
+  if (candidates.length > 1) candidates = candidates.filter((p) => p.id !== lastPickedId);
 
   const chosen = candidates[Math.floor(Math.random() * candidates.length)];
   const card = grid.querySelector(`.card[data-id="${chosen.id}"]`);
   if (!card) return;
+  lastPickedId = chosen.id;
 
   // Togliamo l'evidenziazione precedente, poi evidenziamo la scheda estratta
+  // (resta evidenziata finché non estrai di nuovo o chiudi la barra)
   grid.querySelector('.card-highlight')?.classList.remove('card-highlight');
   card.scrollIntoView({ behavior: 'smooth', block: 'center' });
   card.classList.add('card-highlight');
-  setTimeout(() => card.classList.remove('card-highlight'), 4000);
+
+  // La barra in fondo allo schermo, con "Estrai di nuovo"
+  randomBar.hidden = false;
+}
+
+/** Chiude la barra di "Sorprendimi" e toglie l'evidenziazione. */
+function closeRandom() {
+  randomBar.hidden = true;
+  grid.querySelector('.card-highlight')?.classList.remove('card-highlight');
+  lastPickedId = null;
 }
 
 // ---------------------------------------------------------------------
