@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex, nofollow">
   <title>Admin – Giftsource</title>
   <!-- "?v=4": numero di versione della grafica, tienilo uguale a quello di index.html -->
-  <link rel="stylesheet" href="css/style.css?v=6">
+  <link rel="stylesheet" href="css/style.css?v=8">
   <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/StoGaccio/StoGaccio/refs/heads/main/bozzettino.png">
 </head>
 <body>
@@ -250,6 +250,29 @@
           I testi che inserisci tu (tag, note, "Buono a sapersi") in inglese, per chi visita il sito in inglese.
           Finché manca la traduzione, in inglese si vede il testo italiano.
         </p>
+        <!-- Convertitore di taglie: chiuso all'inizio, si apre cliccando sul titolo
+             (<details> fa da "toggle" da solo). I menu li riempie admin-sizes.js -->
+        <details class="size-guide">
+          <summary>📏 Convertitore di taglie</summary>
+          <div class="size-converter">
+            <label>Cosa
+              <select id="size-kind"></select>
+            </label>
+            <label>Sistema
+              <select id="size-system"></select>
+            </label>
+            <label>Taglia
+              <select id="size-value"></select>
+            </label>
+          </div>
+          <p id="size-result" class="size-result" aria-live="polite"></p>
+          <p class="size-english">
+            In inglese: <strong id="size-english"></strong>
+            <button type="button" id="size-copy" class="button button-secondary button-small">Copia</button>
+          </p>
+          <p class="hint-text">Misure indicative: cambiano un po' da marca a marca.</p>
+        </details>
+
         <label class="checkbox">
           <input type="checkbox" id="show-translated"> Mostra anche quelli già tradotti
         </label>

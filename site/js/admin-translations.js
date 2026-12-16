@@ -8,6 +8,7 @@
 //  "Mostra anche quelli già tradotti" si possono correggere anche gli altri.
 // =====================================================================
 
+import { initSizeConverter } from './admin-sizes.js';
 import { allTags, data, loadData, onDataChange } from './admin-data.js';
 import { supabase } from './supabase.js';
 import { escapeHtml } from './utils.js';
@@ -20,6 +21,7 @@ const countBadge = document.getElementById('translate-count');
 
 /** Da chiamare una volta, all'apertura del pannello. */
 export function initTranslations() {
+  initSizeConverter(); // convertitore di taglie (vedi admin-sizes.js)
   onDataChange(renderTranslations);
   showTranslated.addEventListener('change', renderTranslations);
 }

@@ -590,6 +590,17 @@ label.checkbox { flex-direction: row; align-items: center; gap: .5rem; font-weig
   border-radius: 8px;
   min-width: 0;
 }
+/* Convertitore di taglie (sezione "Da tradurre"), chiuso all'inizio */
+.size-guide { margin: .75rem 0; border: 1px solid var(--color-border); border-radius: 8px; padding: .5rem .9rem; }
+.size-guide summary { cursor: pointer; font-weight: 600; }
+.size-guide[open] summary { margin-bottom: .5rem; }
+.size-converter { display: flex; flex-wrap: wrap; gap: .75rem 1rem; }
+.size-converter label { display: flex; flex-direction: column; gap: .3rem; font-weight: 600; flex: 1; min-width: 160px; }
+.size-converter select { font: inherit; padding: .45rem .5rem; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); }
+.size-result { margin: .9rem 0 .4rem; font-size: 1.1rem; }
+.size-result .muted { font-size: .9rem; }
+.size-english { margin: 0 0 .5rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+
 /* Il campo della traduzione va a capo e si allunga in basso (vedi admin-translations.js) */
 .translation-row textarea { resize: none; overflow: hidden; line-height: 1.4; }
 .translation-italian { padding-top: .4rem; }
