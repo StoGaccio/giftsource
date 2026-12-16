@@ -83,7 +83,27 @@ function renderTranslations() {
     html += group.map(translationRow).join('');
   }
   container.innerHTML = html;
+  container.querySelectorAll('textarea').forEach(fitHeight);
 }
+
+/** Adatta l'altezza del campo al testo: più è lungo, più righe occupa. */
+function fitHeight(textarea) {
+  textarea.style.height = 'auto'; // prima si "sgonfia"...
+  textarea.style.height = `${textarea.scrollHeight + 2}px`; // ...poi prende l'altezza del testo (+2 = i bordi)
+}
+
+// Mentre scrivi, il campo si allunga (o si accorcia)
+container.addEventListener('input', (event) => {
+  if (event.target.matches('textarea')) fitHeight(event.target);
+});
+
+// Invio non va a capo: una traduzione è una riga sola (il testo va a capo da solo)
+container.addEventListener('keydown', (event) => {
+  if (event.target.matches('textarea') && event.key === 'Enter') event.preventDefault();
+});
+
+// Se la finestra cambia larghezza, le righe cambiano: si ricalcolano le altezze
+window.addEventListener('resize', () => container.querySelectorAll('textarea').forEach(fitHeight));
 
 function translationRow(item) {
   // data-*: servono al salvataggio per sapere dove scrivere la traduzione
@@ -94,7 +114,8 @@ function translationRow(item) {
         ${escapeHtml(item.italian)}
         ${item.context ? `<div class="muted">${escapeHtml(item.context)}</div>` : ''}
       </div>
-      <input type="text" value="${escapeHtml(item.english)}" placeholder="In inglese…" aria-label="Traduzione in inglese">
+      <!-- textarea (e non input): le traduzioni lunghe vanno a capo e il campo si allunga in basso -->
+      <textarea rows="1" placeholder="In inglese…" aria-label="Traduzione in inglese">${escapeHtml(item.english)}</textarea>
       <button type="button" class="button button-secondary button-small" data-copy="${escapeHtml(item.italian)}"
               title="In inglese si scrive uguale (es. nomi, marche, taglie)">Uguale</button>
     </div>`;
@@ -104,13 +125,20 @@ function translationRow(item) {
 container.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-copy]');
   if (!button) return;
-  button.closest('.translation-row').querySelector('input').value = button.dataset.copy;
+  const textarea = button.closest('.translation-row').querySelector('textarea');
+  textarea.value = button.dataset.copy;
+  fitHeight(textarea);
 });
+
+/** Il testo inglese di una riga, su una riga sola (gli "a capo" incollati diventano spazi). */
+function englishOf(row) {
+  return row.querySelector('textarea').value.replace(/\s+/g, ' ').trim();
+}
 
 // Salvataggio di tutte le traduzioni modificate
 saveButton.addEventListener('click', async () => {
   const changed = [...container.querySelectorAll('.translation-row')].filter(
-    (row) => row.querySelector('input').value.trim() !== row.dataset.original,
+    (row) => englishOf(row) !== row.dataset.original,
   );
   if (changed.length === 0) return showMessage('Nessuna traduzione da salvare.');
 
@@ -118,7 +146,7 @@ saveButton.addEventListener('click', async () => {
   const errors = [];
 
   for (const row of changed) {
-    const english = row.querySelector('input').value.trim() || null; // vuoto = togli la traduzione
+    const english = englishOf(row) || null; // vuoto = togli la traduzione
     const { kind, key, field } = row.dataset;
     let result;
 

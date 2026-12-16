@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex, nofollow">
   <title>Admin – Giftsource</title>
   <!-- "?v=4": numero di versione della grafica, tienilo uguale a quello di index.html -->
-  <link rel="stylesheet" href="css/style.css?v=4">
+  <link rel="stylesheet" href="css/style.css?v=5">
   <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/StoGaccio/StoGaccio/refs/heads/main/bozzettino.png">
 </head>
 <body>
@@ -20,16 +20,63 @@
 
     <!-- ============ SEZIONE LOGIN (visibile se NON sei loggato) ============ -->
     <section id="login-section" class="panel narrow" hidden>
-      <h2>Accedi</h2>
+      <h2 id="login-title">Accedi</h2>
+      <!-- Le parti del login (accesso, recupero password, nuova password)
+           si mostrano una alla volta: lo decide admin-login.js -->
+
+      <!-- 1. Accesso normale -->
       <form id="login-form" class="form">
         <label>Email
           <input type="email" name="email" required autocomplete="username">
         </label>
-        <label>Password
-          <input type="password" name="password" required autocomplete="current-password">
-        </label>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <!-- Il pulsante con l'occhio mostra o nasconde la password -->
+          <div class="password-field">
+            <input type="password" id="login-password" name="password" required autocomplete="current-password">
+            <button type="button" class="password-toggle" aria-label="Mostra la password" aria-pressed="false"></button>
+          </div>
+        </div>
+        <div class="login-options">
+          <label class="checkbox">
+            <input type="checkbox" id="remember-me"> Resta connesso
+          </label>
+          <button type="button" id="forgot-button" class="link-button">Password dimenticata?</button>
+        </div>
         <button type="submit" class="button">Entra</button>
         <p id="login-error" class="error"></p>
+      </form>
+
+      <!-- 2. Recupero password: Supabase manda un'email con un link -->
+      <form id="forgot-form" class="form" hidden>
+        <p class="hint-text">Scrivi la tua email: riceverai un link per scegliere una nuova password.</p>
+        <label>Email
+          <input type="email" name="email" required autocomplete="username">
+        </label>
+        <button type="submit" class="button">Mandami il link</button>
+        <button type="button" class="link-button back-to-login">← Torna all'accesso</button>
+        <p class="form-message" id="forgot-message"></p>
+      </form>
+
+      <!-- 3. Nuova password: si apre dal link ricevuto per email -->
+      <form id="new-password-form" class="form" hidden>
+        <p class="hint-text">Scegli la nuova password (almeno 8 caratteri).</p>
+        <div class="field">
+          <label for="new-password">Nuova password</label>
+          <div class="password-field">
+            <input type="password" id="new-password" name="password" required minlength="8" autocomplete="new-password">
+            <button type="button" class="password-toggle" aria-label="Mostra la password" aria-pressed="false"></button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="new-password-again">Ripeti la nuova password</label>
+          <div class="password-field">
+            <input type="password" id="new-password-again" name="again" required minlength="8" autocomplete="new-password">
+            <button type="button" class="password-toggle" aria-label="Mostra la password" aria-pressed="false"></button>
+          </div>
+        </div>
+        <button type="submit" class="button">Salva la nuova password</button>
+        <p class="error" id="new-password-error"></p>
       </form>
     </section>
 
@@ -163,33 +210,6 @@
         </form>
       </div>
 
-      <!-- ============ ELENCO DEI PRODOTTI ============ -->
-      <div class="panel">
-        <h2>Prodotti nella lista</h2>
-
-        <input type="search" id="admin-search" class="admin-search" placeholder="Cerca per nome, tag o negozio…">
-
-        <!-- Avvisi: prodotti doppi e prodotti senza immagine (li riempie admin.js) -->
-        <div id="duplicates-box" class="missing-images" hidden></div>
-        <div id="missing-images" class="missing-images" hidden></div>
-
-        <div class="table-wrapper">
-          <table class="admin-table">
-            <thead>
-              <tr>
-                <th></th>
-                <th>Prodotto</th>
-                <th>Prezzo</th>
-                <th>Stato</th>
-                <th>Tag</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody id="product-rows"></tbody>
-          </table>
-        </div>
-      </div>
-
       <!-- ============ BUONO A SAPERSI (info generali della home) ============ -->
       <div class="panel">
         <h2>Buono a sapersi</h2>
@@ -197,7 +217,18 @@
           Informazioni utili a chi ti fa un regalo (taglie, colori…), mostrate in cima alla lista pubblica.
           Le traduzioni in inglese si inseriscono nella sezione "Da tradurre".
         </p>
+        <!-- Le informazioni già inserite (le crea admin-info.js) -->
         <div id="info-rows"></div>
+
+        <!-- Campi pronti: si compilano solo quelli che interessano -->
+        <h3>Campi pronti da compilare</h3>
+        <p class="hint">Riempi solo quelli che vuoi: i campi lasciati vuoti non compaiono nella lista pubblica.</p>
+        <div id="info-presets" class="info-presets"></div>
+        <div class="form-actions">
+          <button type="button" id="save-presets" class="button">Salva i campi compilati</button>
+        </div>
+
+        <h3>Aggiungi un'altra informazione</h3>
         <form id="info-form" class="form info-add">
           <label>Informazione
             <input type="text" name="label" list="info-suggestions" placeholder="Es. Taglia maglietta" required>
@@ -227,6 +258,32 @@
           <button type="button" id="save-translations" class="button">Salva traduzioni</button>
         </div>
         <p id="translations-message" class="form-message"></p>
+      </div>
+      <!-- ============ ELENCO DEI PRODOTTI ============ -->
+      <div class="panel">
+        <h2>Prodotti nella lista</h2>
+
+        <input type="search" id="admin-search" class="admin-search" placeholder="Cerca per nome, tag o negozio…">
+
+        <!-- Avvisi: prodotti doppi e prodotti senza immagine (li riempie admin.js) -->
+        <div id="duplicates-box" class="missing-images" hidden></div>
+        <div id="missing-images" class="missing-images" hidden></div>
+
+        <div class="table-wrapper">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th></th>
+                <th>Prodotto</th>
+                <th>Prezzo</th>
+                <th>Stato</th>
+                <th>Tag</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="product-rows"></tbody>
+          </table>
+        </div>
       </div>
     </section>
   </main>

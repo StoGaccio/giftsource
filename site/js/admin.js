@@ -19,6 +19,7 @@ import { data, loadData, onDataChange } from './admin-data.js';
 import { initProductForm, startEdit } from './admin-form.js';
 import { initInfo } from './admin-info.js';
 import { initStats } from './admin-stats.js';
+import { isRecovering, showLoginPart } from './admin-login.js';
 import { initTranslations } from './admin-translations.js';
 import { supabase } from './supabase.js';
 import {
@@ -38,8 +39,6 @@ import {
 // Elementi della pagina
 const loginSection = document.getElementById('login-section');
 const adminSection = document.getElementById('admin-section');
-const loginForm = document.getElementById('login-form');
-const loginError = document.getElementById('login-error');
 const adminEmail = document.getElementById('admin-email');
 const logoutButton = document.getElementById('logout-button');
 const productRows = document.getElementById('product-rows');
@@ -66,6 +65,14 @@ supabase.auth.onAuthStateChange((_event, session) => {
 });
 
 function showSection(session) {
+  // Arrivato dal link "nuova password": prima si sceglie la password
+  if (isRecovering()) {
+    loginSection.hidden = false;
+    adminSection.hidden = true;
+    showLoginPart('new-password');
+    return;
+  }
+
   const loggedIn = Boolean(session);
   loginSection.hidden = loggedIn;
   adminSection.hidden = !loggedIn;
@@ -91,20 +98,7 @@ async function reload() {
   }
 }
 
-loginForm.addEventListener('submit', async (event) => {
-  event.preventDefault(); // evita il ricaricamento della pagina
-  loginError.textContent = '';
-
-  const formData = new FormData(loginForm);
-  const { error } = await supabase.auth.signInWithPassword({
-    email: formData.get('email'),
-    password: formData.get('password'),
-  });
-
-  if (error) loginError.textContent = 'Email o password non corretti.';
-  else loginForm.reset();
-});
-
+// (Accesso, "Resta connesso" e recupero password: vedi admin-login.js)
 logoutButton.addEventListener('click', () => supabase.auth.signOut());
 
 // Ogni volta che i dati vengono riscaricati, ridisegniamo elenco e stato

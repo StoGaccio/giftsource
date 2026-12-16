@@ -303,6 +303,33 @@ a { color: var(--color-accent); }
 .panel h2 { margin-top: 0; }
 .narrow { max-width: 420px; margin: 0 auto; }
 
+/* Login: campo password con il pulsante "occhio", opzioni sotto i campi */
+.field { display: flex; flex-direction: column; gap: .3rem; }
+.field > label { font-weight: 600; }
+.password-field { position: relative; display: flex; }
+.password-field input { flex: 1; padding-right: 2.75rem !important; }
+.password-toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2.6rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: none;
+  color: var(--color-muted);
+  cursor: pointer;
+  border-radius: 0 8px 8px 0;
+}
+.password-toggle:hover,
+.password-toggle[aria-pressed="true"] { color: var(--color-text); }
+.password-toggle:focus-visible { outline: 3px solid var(--color-accent); outline-offset: -3px; }
+.login-options { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; }
+.hint-text { margin: 0; color: var(--color-muted); }
+.back-to-login { align-self: flex-start; }
+
 .admin-bar {
   display: flex;
   justify-content: space-between;
@@ -538,15 +565,23 @@ label.checkbox { flex-direction: row; align-items: center; gap: .5rem; font-weig
   border-bottom: 1px solid var(--color-border);
 }
 .info-row input,
-.translation-row input {
+.translation-row textarea {
   font: inherit;
   padding: .4rem .6rem;
   border: 1px solid var(--color-border);
   border-radius: 8px;
   min-width: 0;
 }
+/* Il campo della traduzione va a capo e si allunga in basso (vedi admin-translations.js) */
+.translation-row textarea { resize: none; overflow: hidden; line-height: 1.4; }
+.translation-italian { padding-top: .4rem; }
+.translation-row .button-small { margin-top: .2rem; }
 .info-row-actions { display: flex; gap: .3rem; flex-wrap: wrap; }
 .info-row-actions button:disabled { opacity: .4; cursor: default; }
+/* Campi pronti da compilare: due o più colonne, secondo lo spazio */
+.info-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: .75rem 1rem; margin-bottom: 1rem; }
+.info-preset { display: flex; flex-direction: column; gap: .3rem; font-weight: 600; }
+.info-preset input { font: inherit; font-weight: 400; padding: .55rem .7rem; border: 1px solid var(--color-border); border-radius: 8px; }
 .info-add { flex-direction: row; flex-wrap: wrap; align-items: flex-end; margin-top: 1rem; }
 .info-add label { flex: 1; min-width: 180px; }
 
@@ -567,7 +602,7 @@ label.checkbox { flex-direction: row; align-items: center; gap: .5rem; font-weig
   display: grid;
   grid-template-columns: 1fr 1fr auto;
   gap: .5rem;
-  align-items: center;
+  align-items: start; /* il testo italiano resta in alto anche se la traduzione occupa più righe */
   padding: .4rem 0;
   border-bottom: 1px solid var(--color-border);
   font-size: .9rem;
